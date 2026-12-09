@@ -1,0 +1,263 @@
+package com.hush.voice;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Display;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArraySet;
+
+/** Main-thread service API. Snapshots contain metadata only, never editor text. */
+public final class RelayAccessibilityService extends AccessibilityService {
+  public enum SetupState {
+    NOT_ENABLED,
+    ENABLED_NOT_CONNECTED,
+    CONNECTED
+  }
+
+  public interface Listener {
+    void onAccessibilityChanged();
+  }
+
+  private static final CopyOnWriteArraySet<Listener> listeners = new CopyOnWriteArraySet<>();
+  private static volatile RelayAccessibilityService instance;
+  private volatile State state = new State(false, -1, false, false);
+  private WindowManager overlay;
+  private final Handler handler = new Handler(Looper.getMainLooper());
+  private final Runnable refreshPending =
+      () -> {
+        if (instance == this) refresh();
+      };
+  // Package-private seam for the in-process instrumentation fixture. Production uses own package.
+  java.util.function.Predicate<CharSequence> ownPackage =
+      name -> getPackageName().contentEquals(name);
+
+  public static final class Field {
+    public final String packageName, viewId;
+    public final int windowId, selectionStart, selectionEnd;
+    public final String uniqueId;
+
+    private Field(AccessibilityNodeInfo node) {
+      packageName = node.getPackageName().toString();
+      viewId = node.getViewIdResourceName();
+      windowId = node.getWindowId();
+      selectionStart = node.getTextSelectionStart();
+      selectionEnd = node.getTextSelectionEnd();
+      // Keep only an opaque identity: a node copy would retain its text payload.
+      uniqueId = android.os.Build.VERSION.SDK_INT >= 33 ? node.getUniqueId() : null;
+    }
+
+    @Override
+    public boolean equals(Object value) {
+      if (!(value instanceof Field other)) return false;
+      return windowId == other.windowId
+          && selectionStart == other.selectionStart
+          && selectionEnd == other.selectionEnd
+          && Objects.equals(packageName, other.packageName)
+          && Objects.equals(viewId, other.viewId)
+          && Objects.equals(uniqueId, other.uniqueId);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(packageName, viewId, windowId, selectionStart, selectionEnd, uniqueId);
+    }
+  }
+
+  public static final class State {
+    public final boolean keyboardVisible;
+
+    /** Screen-coordinate top edge; -1 when unavailable or hidden. */
+    public final int keyboardTop;
+
+    public final boolean eligibleFieldFocused, relayFieldFocused;
+
+    private State(boolean visible, int top, boolean eligible, boolean own) {
+      keyboardVisible = visible;
+      keyboardTop = top;
+      eligibleFieldFocused = eligible;
+      relayFieldFocused = own;
+    }
+
+    @Override
+    public boolean equals(Object value) {
+      if (!(value instanceof State other)) return false;
+      return keyboardVisible == other.keyboardVisible
+          && keyboardTop == other.keyboardTop
+          && eligibleFieldFocused == other.eligibleFieldFocused
+          && relayFieldFocused == other.relayFieldFocused;
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(keyboardVisible, keyboardTop, eligibleFieldFocused, relayFieldFocused);
+    }
+  }
+
+  public static RelayAccessibilityService connected() {
+    return instance;
+  }
+
+  public State state() {
+    return state;
+  }
+
+  public static void addListener(Listener listener) {
+    listeners.add(listener);
+  }
+
+  public static void removeListener(Listener listener) {
+    listeners.remove(listener);
+  }
+
+  private static void notifyListeners() {
+    for (Listener listener : listeners) listener.onAccessibilityChanged();
+  }
+
+  public static SetupState setupState(Context context) {
+    String enabled =
+        Settings.Secure.getString(
+            context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+    ComponentName own = new ComponentName(context, RelayAccessibilityService.class);
+    boolean found = false;
+    if (enabled != null)
+      for (String entry : enabled.split(":")) {
+        if (own.equals(ComponentName.unflattenFromString(entry))) found = true;
+      }
+    if (!found
+        || Settings.Secure.getInt(
+                context.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+            != 1) return SetupState.NOT_ENABLED;
+    return instance == null ? SetupState.ENABLED_NOT_CONNECTED : SetupState.CONNECTED;
+  }
+
+  @Override
+  protected void onServiceConnected() {
+    instance = this;
+    refresh();
+    notifyListeners();
+  }
+
+  @Override
+  public void onAccessibilityEvent(AccessibilityEvent event) {
+    if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return;
+    if (!handler.hasCallbacks(refreshPending)) handler.postDelayed(refreshPending, 75);
+  }
+
+  private void refresh() {
+    boolean visible = false;
+    int top = -1;
+    for (AccessibilityWindowInfo window : getWindows()) {
+      if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+        Rect bounds = new Rect();
+        window.getBoundsInScreen(bounds);
+        if (!bounds.isEmpty()) {
+          visible = true;
+          top = top < 0 ? bounds.top : Math.min(top, bounds.top);
+        }
+      }
+      if (android.os.Build.VERSION.SDK_INT < 33) window.recycle();
+    }
+    AccessibilityNodeInfo focused = focusedInput();
+    boolean own =
+        focused != null
+            && focused.getPackageName() != null
+            && ownPackage.test(focused.getPackageName());
+    State next = new State(visible, top, eligible(focused), own);
+    recycle(focused);
+    if (!next.equals(state)) {
+      state = next;
+      notifyListeners();
+    }
+  }
+
+  private AccessibilityNodeInfo focusedInput() {
+    return findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+  }
+
+  private static void recycle(AccessibilityNodeInfo node) {
+    if (node != null && android.os.Build.VERSION.SDK_INT < 33) node.recycle();
+  }
+
+  private boolean eligible(AccessibilityNodeInfo node) {
+    return node != null
+        && node.isEditable()
+        && !password(node)
+        && node.getPackageName() != null
+        && !ownPackage.test(node.getPackageName());
+  }
+
+  static boolean password(AccessibilityNodeInfo node) {
+    if (node.isPassword()) return true;
+    int type = node.getInputType();
+    int inputClass = type & InputType.TYPE_MASK_CLASS;
+    int variation = type & InputType.TYPE_MASK_VARIATION;
+    return (inputClass == InputType.TYPE_CLASS_TEXT
+            && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+        || (inputClass == InputType.TYPE_CLASS_NUMBER
+            && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+  }
+
+  /** Capture only at explicit dictation invocation; never retained by continuous state. */
+  public Field captureTarget() {
+    if (instance != this) return null;
+    AccessibilityNodeInfo node = focusedInput();
+    try {
+      // Selection may have changed since the last subscribed focus/window event.
+      if (node == null || !node.refresh()) return null;
+      return eligible(node) ? new Field(node) : null;
+    } finally {
+      recycle(node);
+    }
+  }
+
+  /** Valid only for this connected service lifetime; remove owned views on disconnect. */
+  public WindowManager overlayWindowManager() {
+    if (instance != this) throw new IllegalStateException("Accessibility service disconnected");
+    if (overlay == null) {
+      Display display = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+      overlay =
+          createDisplayContext(display)
+              .createWindowContext(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
+              .getSystemService(WindowManager.class);
+    }
+    return overlay;
+  }
+
+  private void disconnect() {
+    if (instance != this) return;
+    handler.removeCallbacks(refreshPending);
+    instance = null;
+    overlay = null;
+    state = new State(false, -1, false, false);
+    notifyListeners();
+  }
+
+  @Override
+  public boolean onUnbind(Intent intent) {
+    disconnect();
+    return super.onUnbind(intent);
+  }
+
+  @Override
+  public void onDestroy() {
+    disconnect();
+    super.onDestroy();
+  }
+
+  @Override
+  public void onInterrupt() {}
+}

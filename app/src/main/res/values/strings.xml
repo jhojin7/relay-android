@@ -1,0 +1,3 @@
+<resources>
+    <string name="accessibility_disclosure">Detects when the keyboard is open and whether the focused field is an eligible editor or password field, to show the dictation button. Reads the focused field identity and selection only when you start a dictation. View IDs are enabled to recognize that target. No screenshots; nothing is logged. Your keyboard stays selected. Relay must also be the default assistant for recording from the overlay.</string>
+</resources>
