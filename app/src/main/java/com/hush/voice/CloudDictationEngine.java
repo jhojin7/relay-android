@@ -38,6 +38,7 @@ final class CloudDictationEngine implements DictationController {
   private String provider;
   private boolean retain;
   private long begun;
+  private volatile String pendingId;
 
   CloudDictationEngine(Context c, DictationEngine.Listener l) {
     this(c, l, nativeAudio(c.getApplicationContext()), new CloudClient());
@@ -141,6 +142,7 @@ final class CloudDictationEngine implements DictationController {
   private void captureAudio(boolean pauseToSave) {
     long created = System.currentTimeMillis();
     String id = UUID.randomUUID().toString(), filename = id + ".wav";
+    pendingId = id;
     File audio = new File(CloudJobs.directory(context), filename);
     int seconds = 0;
     String problem = null;
@@ -237,6 +239,7 @@ final class CloudDictationEngine implements DictationController {
             RecordingOwnership.release(this);
             CloudJobs.changed(context);
             if (cancelled) {
+              discardPending();
               state("Ready", false);
               return;
             }
@@ -248,7 +251,8 @@ final class CloudDictationEngine implements DictationController {
               return;
             }
             if (message != null) {
-              error(message);
+              if (listener != null)
+                listener.error(message, DictationEngine.Failure.CAPTURE_AUDIO_KEPT);
               return;
             }
             uploading = true;
@@ -263,7 +267,9 @@ final class CloudDictationEngine implements DictationController {
                   @Override
                   public void ready(TranscriptDraft draft) {
                     uploading = false;
-                    if (listener != null) listener.ready(draft, false);
+                    if (cancelled) {
+                      if (draft != null) draft.discard();
+                    } else if (listener != null) listener.ready(draft, false);
                     else CloudJobs.Result.super.ready(draft);
                   }
 
@@ -274,7 +280,10 @@ final class CloudDictationEngine implements DictationController {
 
                   public void failed(String message) {
                     uploading = false;
-                    error(message + " Audio is saved in Pending recordings.");
+                    if (!cancelled && listener != null)
+                      listener.error(
+                          message + " Audio is saved in Pending recordings.",
+                          DictationEngine.Failure.TRANSCRIPTION_AUDIO_KEPT);
                   }
                 });
           });
@@ -299,11 +308,28 @@ final class CloudDictationEngine implements DictationController {
 
   @Override
   public void cancel() {
-    if (uploading) return;
     cancelled = true;
+    if (uploading) discardPending();
     stopRequested = true;
     AudioSource current = source;
     if (current != null) current.stop();
+  }
+
+  private void discardPending() {
+    if (pendingId == null) return;
+    synchronized (NoteStore.STORAGE_LOCK) {
+      try (NoteStore store = new NoteStore(context)) {
+        store.removePending(pendingId);
+        new File(CloudJobs.directory(context), pendingId + ".wav").delete();
+      }
+    }
+    CloudJobs.changed(context);
+  }
+
+  @Override
+  public void relinquish() {
+    if (listener != null) listener.interrupted();
+    close();
   }
 
   @Override
@@ -320,6 +346,6 @@ final class CloudDictationEngine implements DictationController {
   }
 
   private void error(String s) {
-    if (listener != null) listener.error(s);
+    if (!cancelled && listener != null) listener.error(s);
   }
 }

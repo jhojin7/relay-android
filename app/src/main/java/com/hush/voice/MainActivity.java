@@ -117,20 +117,28 @@ public final class MainActivity extends Activity {
   }
 
   private void handleIntent(Intent i) {
+    if (i.getBooleanExtra("setup", false)) {
+      i.removeExtra("setup");
+      page = 1;
+      render();
+      return;
+    }
     if (i.getBooleanExtra("dictate", false) || Intent.ACTION_ASSIST.equals(i.getAction())) {
       i.removeExtra("dictate");
       i.setAction(null);
+      if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+          == PackageManager.PERMISSION_GRANTED) {
+        RecordingService.invoke(this);
+        return;
+      }
       page = 1;
       render();
-      if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-          != PackageManager.PERMISSION_GRANTED) {
-        if (Prefs.get(this).getBoolean("microphone_requested", false)
-            && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-          microphoneDenied();
-        } else {
-          Prefs.get(this).edit().putBoolean("microphone_requested", true).apply();
-          requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 10);
-        }
+      if (Prefs.get(this).getBoolean("microphone_requested", false)
+          && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+        microphoneDenied();
+      } else {
+        Prefs.get(this).edit().putBoolean("microphone_requested", true).apply();
+        requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 10);
       }
     }
   }
@@ -514,6 +522,16 @@ public final class MainActivity extends Activity {
     if (Prefs.offline(this)) {
       Ui.gap(dict, 12);
       dict.addView(Ui.button(this, "Download language model", false, this::downloadModel));
+    }
+    if (Build.VERSION.SDK_INT >= 33
+        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+      dict.addView(
+          Ui.button(
+              this,
+              "Allow recording notifications",
+              false,
+              () -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 12)));
     }
     body.addView(dict);
     Ui.gap(body, 20);

@@ -14,7 +14,6 @@ public final class AccessibilityTests {
   private AccessibilityFixtureActivity activity;
   private android.app.Activity settings;
   private RelayAccessibilityService service;
-  private java.util.function.Predicate<CharSequence> originalOwnPackage;
 
   AccessibilityTests(Instrumentation i) {
     this.i = i;
@@ -28,11 +27,6 @@ public final class AccessibilityTests {
   }
 
   void tearDown() throws Exception {
-    i.runOnMainSync(
-        () -> {
-          if (service != null && originalOwnPackage != null)
-            service.ownPackage = originalOwnPackage;
-        });
     if (settings != null) i.runOnMainSync(() -> settings.finish());
     if (activity != null) i.runOnMainSync(() -> activity.finish());
     shell("settings put secure enabled_accessibility_services null");
@@ -53,6 +47,21 @@ public final class AccessibilityTests {
     while (!condition.getAsBoolean() && android.os.SystemClock.uptimeMillis() < end)
       Thread.sleep(100);
     assertTrue(condition.getAsBoolean());
+  }
+
+  private void awaitSelection(int start, int end) throws Exception {
+    await(
+        () -> {
+          java.util.concurrent.atomic.AtomicBoolean matches =
+              new java.util.concurrent.atomic.AtomicBoolean();
+          i.runOnMainSync(
+              () -> {
+                RelayAccessibilityService.Field field = service.captureTarget(name -> false);
+                matches.set(
+                    field != null && field.selectionStart == start && field.selectionEnd == end);
+              });
+          return matches.get();
+        });
   }
 
   public void testPasswordInputTypesWithoutPasswordFlag() {
@@ -137,11 +146,9 @@ public final class AccessibilityTests {
     i.runOnMainSync(
         () -> {
           service = RelayAccessibilityService.connected();
-          originalOwnPackage = service.ownPackage;
-          service.ownPackage = name -> false;
           activity.second.requestFocus();
         });
-    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+    await(() -> RelayAccessibilityService.connected().state().relayFieldFocused);
     assertTrue(RelayAccessibilityService.connected().state().keyboardTop >= 0);
     i.runOnMainSync(
         () -> {
@@ -149,13 +156,26 @@ public final class AccessibilityTests {
           activity.second.requestFocus();
           activity.second.setSelection(2);
         });
-    i.waitForIdleSync();
+    awaitSelection(2, 2);
     i.runOnMainSync(
         () -> {
-          RelayAccessibilityService.Field target =
-              RelayAccessibilityService.connected().captureTarget();
+          assertNull(RelayAccessibilityService.connected().captureTarget());
+          RelayAccessibilityService.Field target = service.captureTarget(name -> false);
           assertNotNull(target);
-          assertTrue(target.selectionStart == 2);
+          assertTrue(target.selectionStart == 2 && target.selectionEnd == 2);
+          assertEquals(activity.getPackageName(), target.packageName);
+          activity.second.setSelection(0, 2);
+        });
+    awaitSelection(0, 2);
+    i.runOnMainSync(
+        () -> {
+          RelayAccessibilityService.Field selected = service.captureTarget(name -> false);
+          assertNotNull(selected);
+          assertTrue(selected.selectionStart == 0 && selected.selectionEnd == 2);
+          android.view.accessibility.AccessibilityNodeInfo node =
+              activity.second.createAccessibilityNodeInfo();
+          assertTrue(RelayAccessibilityService.eligible(node, name -> false));
+          assertFalse(RelayAccessibilityService.eligible(node, name -> true));
         });
     i.runOnMainSync(
         () ->
@@ -163,7 +183,7 @@ public final class AccessibilityTests {
                 .getSystemService(InputMethodManager.class)
                 .hideSoftInputFromWindow(activity.second.getWindowToken(), 0));
     await(() -> !RelayAccessibilityService.connected().state().keyboardVisible);
-    assertTrue(RelayAccessibilityService.connected().state().eligibleFieldFocused);
+    assertFalse(RelayAccessibilityService.connected().state().eligibleFieldFocused);
     java.util.concurrent.atomic.AtomicInteger notifications =
         new java.util.concurrent.atomic.AtomicInteger();
     RelayAccessibilityService.Listener listener = notifications::incrementAndGet;
@@ -192,7 +212,7 @@ public final class AccessibilityTests {
           () -> {
             activity.second.requestFocus();
           });
-      await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+      await(() -> RelayAccessibilityService.connected().state().relayFieldFocused);
       i.runOnMainSync(() -> secret.requestFocus());
       await(() -> !RelayAccessibilityService.connected().state().eligibleFieldFocused);
       i.runOnMainSync(() -> assertNull(RelayAccessibilityService.connected().captureTarget()));

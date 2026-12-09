@@ -141,6 +141,41 @@ public final class CloudTests {
     }
   }
 
+  public void testCancelAfterCaptureBeforeMainHandoffDeletesAudio() throws Exception {
+    groq();
+    Audio audio = new Audio();
+    CloudDictationEngine[] engine = new CloudDictationEngine[1];
+    main(
+        () -> {
+          engine[0] =
+              new CloudDictationEngine(
+                  context,
+                  new HushTests.Capture(),
+                  () -> audio,
+                  new CloudClient(url -> new Http(200, "{\"text\":\"Synthetic words\"}")));
+          engine[0].start(false);
+        });
+    audio.waitForFrames();
+    main(
+        () -> {
+          engine[0].stop();
+          await(
+              () -> {
+                try (NoteStore store = new NoteStore(context)) {
+                  return !store.pending().isEmpty() && store.pending().get(0).state.equals("ready");
+                }
+              });
+          engine[0].cancel();
+        });
+    await(() -> !engine[0].busy());
+    main(engine[0]::close);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.pending().isEmpty());
+      assertTrue(store.list("").isEmpty());
+    }
+    assertTrue(CloudJobs.directory(context).listFiles().length == 0);
+  }
+
   File wave(String name) throws Exception {
     File f = new File(CloudJobs.directory(context), name);
     try (WavFile wav = new WavFile(f)) {
@@ -943,6 +978,34 @@ public final class CloudTests {
       assertEquals(1, s.list("").size());
       assertTrue(s.pending().isEmpty());
     }
+  }
+
+  public void testCancelDuringUploadDeletesAudioAndSavesNothing() throws Exception {
+    groq();
+    Audio audio = new Audio();
+    Http http = new Http(200, "{\"text\":\"Cancelled words\"}");
+    http.wait = 1500;
+    HushTests.Capture listener = new HushTests.Capture();
+    CloudDictationEngine[] engine = new CloudDictationEngine[1];
+    main(
+        () -> {
+          engine[0] =
+              new CloudDictationEngine(
+                  context, listener, () -> audio, new CloudClient(url -> http));
+          engine[0].start(false);
+        });
+    audio.waitForFrames();
+    main(engine[0]::stop);
+    await(CloudJobs::any);
+    main(engine[0]::cancel);
+    await(() -> !CloudJobs.any());
+    instrumentation.waitForIdleSync();
+    main(engine[0]::close);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").isEmpty());
+      assertTrue(store.pending().isEmpty());
+    }
+    assertEquals(0, CloudJobs.directory(context).listFiles().length);
   }
 
   public void testCloudCaptureStopsAndSavesTranscript() throws Exception {

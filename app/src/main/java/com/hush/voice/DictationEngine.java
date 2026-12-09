@@ -9,6 +9,12 @@ import java.util.*;
 
 /** All callbacks and state changes run on the main looper. No recording survives its UI. */
 final class DictationEngine implements RecognitionListener, DictationController {
+  enum Failure {
+    GENERAL,
+    CAPTURE_AUDIO_KEPT,
+    TRANSCRIPTION_AUDIO_KEPT
+  }
+
   interface Listener {
     void state(String label, boolean active);
 
@@ -30,6 +36,12 @@ final class DictationEngine implements RecognitionListener, DictationController 
       if (id > 0) {
         saved(draft.receivedText, id, provisional);
       } else error("Recording is no longer pending.");
+    }
+
+    default void interrupted() {}
+
+    default void error(String message, Failure failure) {
+      error(message);
     }
 
     void error(String message);
@@ -209,6 +221,11 @@ final class DictationEngine implements RecognitionListener, DictationController 
     cleanup();
     store.discardDraft();
     listener.state("Ready", false);
+  }
+
+  public void relinquish() {
+    listener.interrupted();
+    close();
   }
 
   public void close() {

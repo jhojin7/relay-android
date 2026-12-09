@@ -21,7 +21,11 @@ public final class HushTestRunner extends Instrumentation {
     StringBuilder report = new StringBuilder();
     for (Class<?> type :
         new Class<?>[] {
-          HushTests.class, CloudTests.class, EvaluationUiTests.class, AccessibilityTests.class
+          HushTests.class,
+          CloudTests.class,
+          EvaluationUiTests.class,
+          AccessibilityTests.class,
+          RecordingTests.class
         })
       for (Method method : type.getDeclaredMethods()) {
         if (!method.getName().startsWith("test")) continue;

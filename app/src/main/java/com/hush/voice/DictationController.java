@@ -13,5 +13,9 @@ interface DictationController {
 
   void cancel();
 
+  default void relinquish() {
+    close();
+  }
+
   void close();
 }
