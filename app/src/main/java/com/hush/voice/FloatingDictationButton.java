@@ -22,9 +22,12 @@ final class FloatingDictationButton {
   private final RelayAccessibilityService.Listener changes = this::update;
   private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChanges =
       (prefs, key) -> {
-        if (key == null || "floating_button".equals(key)) update();
+        if (key == null || "floating_button".equals(key)) {
+          refreshPreference();
+          update();
+        }
       };
-  private float downY, initialOffset, offset;
+  private float downX, downY, initialOffset, offset;
   private boolean dragging, closed;
 
   FloatingDictationButton(RelayAccessibilityService service) {
@@ -74,14 +77,15 @@ final class FloatingDictationButton {
         (view, event) -> {
           switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+              downX = event.getRawX();
               downY = event.getRawY();
               initialOffset = offset;
               dragging = false;
               return true;
             case MotionEvent.ACTION_MOVE:
               float distance = downY - event.getRawY();
-              if (Math.abs(distance) > ViewConfiguration.get(service).getScaledTouchSlop())
-                dragging = true;
+              if (Math.hypot(event.getRawX() - downX, distance)
+                  > ViewConfiguration.get(service).getScaledTouchSlop()) dragging = true;
               if (dragging) {
                 offset =
                     initialOffset + distance / service.getResources().getDisplayMetrics().density;
@@ -90,9 +94,14 @@ final class FloatingDictationButton {
               return true;
             case MotionEvent.ACTION_UP:
               if (dragging) preferences.edit().putFloat("floating_button_offset", offset).apply();
-              else view.performClick();
+              else if (event.getX() >= 0
+                  && event.getX() < view.getWidth()
+                  && event.getY() >= 0
+                  && event.getY() < view.getHeight()) view.performClick();
               return true;
             case MotionEvent.ACTION_CANCEL:
+              offset = initialOffset;
+              position();
               dragging = false;
               return true;
             default:
@@ -102,6 +111,10 @@ final class FloatingDictationButton {
     RelayAccessibilityService.addListener(changes);
     preferences.registerOnSharedPreferenceChangeListener(preferenceChanges);
     update();
+  }
+
+  private void refreshPreference() {
+    service.refreshSoon();
   }
 
   private void update() {
@@ -118,7 +131,7 @@ final class FloatingDictationButton {
       return;
     }
     try {
-      position();
+      if (!position()) return;
       if (!button.isAttachedToWindow()) windows.addView(button, params);
     } catch (RuntimeException unavailable) {
       // Rebinding or display removal can invalidate an overlay token.
@@ -126,22 +139,35 @@ final class FloatingDictationButton {
     }
   }
 
-  private void position() {
+  static int positionY(int base, int min, float offset, float density) {
+    if (base < min) return -1;
+    float clamped = Math.max(0, Math.min(offset, (base - min) / density));
+    return base - Math.round(clamped * density);
+  }
+
+  private boolean position() {
     android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
     Rect bounds = metrics.getBounds();
     android.graphics.Insets safe =
         metrics
             .getWindowInsets()
             .getInsetsIgnoringVisibility(
-                WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
+                WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.systemGestures());
     int gap = Ui.dp(service, 8);
     int base = service.state().keyboardTop - params.height - gap;
     int min = bounds.top + safe.top + gap;
     float density = service.getResources().getDisplayMetrics().density;
-    offset = Math.max(0, Math.min(offset, Math.max(0, base - min) / density));
+    int y = positionY(base, min, offset, density);
+    if (y < 0) {
+      hide();
+      return false;
+    }
     params.x = safe.right + gap;
-    params.y = Math.max(min, base - Math.round(offset * density)) - bounds.top;
+    params.y = y - bounds.top;
     if (button.isAttachedToWindow()) windows.updateViewLayout(button, params);
+    return true;
   }
 
   private void hide() {

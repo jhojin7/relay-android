@@ -254,6 +254,47 @@ public final class RecordingTests {
         });
   }
 
+  public void testFloatingButtonGeometryPreservesRememberedOffset() {
+    float remembered = 100;
+    assertEquals(40, FloatingDictationButton.positionY(80, 40, remembered, 1));
+    assertEquals(-1, FloatingDictationButton.positionY(20, 40, remembered, 1));
+    assertEquals(200, FloatingDictationButton.positionY(300, 40, remembered, 1));
+  }
+
+  public void testFloatingButtonOverlayIsNotOwnApplication() {
+    int overlay = android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY;
+    int app = android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION;
+    assertFalse(
+        RelayAccessibilityService.ownApplicationWindow(
+            overlay, true, false, "com.hush.voice", "com.hush.voice"));
+    assertTrue(
+        RelayAccessibilityService.ownApplicationWindow(
+            app, false, true, "com.hush.voice", "com.hush.voice"));
+    assertFalse(
+        RelayAccessibilityService.ownApplicationWindow(
+            app, true, true, "external.editor", "com.hush.voice"));
+  }
+
+  public void testFloatingButtonPeriodicRefreshAfterKeyboardClose() throws Exception {
+    externalEditor();
+    await(() -> node("Start dictation") != null);
+    RelayAccessibilityService service = RelayAccessibilityService.connected();
+    // Disconnect event delivery while retaining the service's scheduled IME re-check.
+    android.accessibilityservice.AccessibilityServiceInfo original = service.getServiceInfo();
+    android.accessibilityservice.AccessibilityServiceInfo quiet = service.getServiceInfo();
+    int originalEvents = original.eventTypes;
+    quiet.eventTypes = 0;
+    i.runOnMainSync(() -> service.setServiceInfo(quiet));
+    try {
+      shell("input keyevent 4");
+      await(() -> !service.state().keyboardVisible);
+      await(() -> node("Start dictation") == null);
+    } finally {
+      original.eventTypes = originalEvents;
+      i.runOnMainSync(() -> service.setServiceInfo(original));
+    }
+  }
+
   public void testFloatingButtonSettingsSwitch() throws Exception {
     Activity settings =
         i.startActivitySync(
@@ -271,7 +312,11 @@ public final class RecordingTests {
           });
       assertFalse(Prefs.get(context).getBoolean("floating_button", true));
       externalEditor();
-      assertNull(node("Start dictation"));
+      long until = SystemClock.uptimeMillis() + 1000;
+      while (SystemClock.uptimeMillis() < until) {
+        assertNull(node("Start dictation"));
+        Thread.sleep(50);
+      }
     } finally {
       i.runOnMainSync(settings::finish);
     }

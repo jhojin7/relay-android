@@ -36,8 +36,10 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private WindowManager overlay;
   private FloatingDictationButton floating;
   private final Handler handler = new Handler(Looper.getMainLooper());
+  private long refreshAt = Long.MAX_VALUE;
   private final Runnable refreshPending =
       () -> {
+        refreshAt = Long.MAX_VALUE;
         if (instance == this) refresh();
       };
   private final java.util.function.Predicate<CharSequence> ownPackage =
@@ -153,12 +155,33 @@ public final class RelayAccessibilityService extends AccessibilityService {
   @Override
   public void onAccessibilityEvent(AccessibilityEvent event) {
     if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return;
-    if (!handler.hasCallbacks(refreshPending)) handler.postDelayed(refreshPending, 75);
+    scheduleRefresh(75);
+  }
+
+  void refreshSoon() {
+    scheduleRefresh(0);
+  }
+
+  private void scheduleRefresh(long delay) {
+    long at = android.os.SystemClock.uptimeMillis() + delay;
+    if (at >= refreshAt) return;
+    handler.removeCallbacks(refreshPending);
+    refreshAt = at;
+    handler.postAtTime(refreshPending, at);
+  }
+
+  static boolean ownApplicationWindow(
+      int type, boolean active, boolean focused, CharSequence name, CharSequence own) {
+    return type == AccessibilityWindowInfo.TYPE_APPLICATION
+        && (active || focused)
+        && name != null
+        && own.toString().contentEquals(name);
   }
 
   private void refresh() {
     boolean visible = false;
     int top = -1;
+    boolean ownApplication = false;
     for (AccessibilityWindowInfo window : getWindows()) {
       if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
         Rect bounds = new Rect();
@@ -167,6 +190,18 @@ public final class RelayAccessibilityService extends AccessibilityService {
           visible = true;
           top = top < 0 ? bounds.top : Math.min(top, bounds.top);
         }
+      }
+      if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+          && (window.isActive() || window.isFocused())) {
+        AccessibilityNodeInfo root = window.getRoot();
+        ownApplication |=
+            ownApplicationWindow(
+                window.getType(),
+                window.isActive(),
+                window.isFocused(),
+                root == null ? null : root.getPackageName(),
+                getPackageName());
+        recycle(root);
       }
       if (android.os.Build.VERSION.SDK_INT < 33) window.recycle();
     }
@@ -177,15 +212,9 @@ public final class RelayAccessibilityService extends AccessibilityService {
             && ownPackage.test(focused.getPackageName());
     State next = new State(visible, top, eligible(focused), own);
     recycle(focused);
-    AccessibilityNodeInfo active = getRootInActiveWindow();
-    if (active != null
-        && active.getPackageName() != null
-        && ownPackage.test(active.getPackageName())) {
-      next = new State(visible, top, false, true);
-    }
-    recycle(active);
-    // Bound stale focus/IME state when an editor or IME omits a useful accessibility event.
-    if (visible && !handler.hasCallbacks(refreshPending)) handler.postDelayed(refreshPending, 150);
+    if (ownApplication) next = new State(visible, top, false, true);
+    // Poll only for the enabled keyboard entry point; event refreshes can preempt this.
+    if (visible && Prefs.get(this).getBoolean("floating_button", true)) scheduleRefresh(150);
     if (!next.equals(state)) {
       state = next;
       notifyListeners();
