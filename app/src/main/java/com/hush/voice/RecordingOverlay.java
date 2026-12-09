@@ -69,6 +69,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
     windows.addView(pill, params);
     RelayAccessibilityService.addListener(changes);
     position();
+    pill.post(this::position);
     engine.start(true);
   }
 
@@ -82,8 +83,12 @@ final class RecordingOverlay implements DictationEngine.Listener {
     int bottom =
         metrics
             .getWindowInsets()
-            .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+            .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars() | WindowInsets.Type.systemGestures())
             .bottom;
+    WindowInsets attached = pill.getRootWindowInsets();
+    if (attached != null)
+      bottom = Math.max(bottom, attached.getInsetsIgnoringVisibility(
+          WindowInsets.Type.navigationBars() | WindowInsets.Type.systemGestures()).bottom);
     RelayAccessibilityService.State state = accessibility.state();
     if (state.keyboardVisible && state.keyboardTop >= 0)
       bottom = Math.max(bottom, metrics.getBounds().bottom - state.keyboardTop);

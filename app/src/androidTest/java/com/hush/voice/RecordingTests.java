@@ -94,6 +94,15 @@ public final class RecordingTests {
     shell("input keyevent 219");
     Thread.sleep(300);
     assertTrue(first == RecordingService.current);
+    i.runOnMainSync(() -> {
+      android.view.WindowMetrics metrics = activity.getWindowManager().getCurrentWindowMetrics();
+      int inset = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+          android.view.WindowInsets.Type.navigationBars() | android.view.WindowInsets.Type.systemGestures()).bottom;
+      int[] position = new int[2];
+      first.pill.getLocationOnScreen(position);
+      assertTrue(inset > 0);
+      assertTrue(position[1] + first.pill.getHeight() <= metrics.getBounds().bottom - inset);
+    });
     screenshot("pill-recording-synthetic");
     i.runOnMainSync(
         () -> {
