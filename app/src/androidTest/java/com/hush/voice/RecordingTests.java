@@ -113,12 +113,23 @@ public final class RecordingTests {
         });
     await(() -> RecordingService.current == null);
     shell(
-        "am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario"
-            + " finish");
+        "am start -W -f 0x10008000 -n"
+            + " com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario finish");
     shell("input keyevent 3");
+    await(
+        () -> {
+          try {
+            String activities = shellOutput("dumpsys activity activities");
+            return !activities.contains("com.hush.voice.FloatingFixtureActivity")
+                && !activities.contains("com.hush.voice.PasteFixtureActivity");
+          } catch (Exception failure) {
+            throw new RuntimeException(failure);
+          }
+        });
     RecordingService.engineFactory = original;
     shell("settings put secure enabled_accessibility_services null");
     shell("settings put secure accessibility_enabled 0");
+    await(() -> RelayAccessibilityService.connected() == null);
   }
 
   void invoke() throws Exception {
@@ -189,8 +200,32 @@ public final class RecordingTests {
   private void externalEditor() throws Exception {
     shell(
         "am start -W -f 0x10008000 -n com.hush.voice.test/com.hush.voice.FloatingFixtureActivity");
-    tapNode("External editor");
     await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+  }
+
+  public void testForeignFixtureOpensKeyboardAfterWindowFocus() throws Exception {
+    shell(
+        "am start -W -f 0x10008000 -n com.hush.voice.test/com.hush.voice.FloatingFixtureActivity");
+    // No early coordinate tap: the fixture must open its editor after gaining window focus.
+    await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+  }
+
+  public void testFixtureTeardownRemovesForeignTask() throws Exception {
+    externalEditor();
+    RecordingEditor editor = startEditing("unfinished correction").editor;
+    tearDown();
+    try {
+      assertFalse(editor.isAttachedToWindow());
+      String activities = shellOutput("dumpsys activity activities");
+      assertFalse(activities.contains("com.hush.voice.FloatingFixtureActivity"));
+      assertFalse(activities.contains("com.hush.voice.PasteFixtureActivity"));
+      assertNull(RecordingService.current);
+      assertNull(node("Transcript editor"));
+    } finally {
+      setUp();
+    }
   }
 
   public void testFloatingButtonKeyboardPasswordsAndOwnApp() throws Exception {
@@ -447,8 +482,12 @@ public final class RecordingTests {
           find(overlay.pill, originalText).performClick();
         });
     await(() -> overlay.editor != null && overlay.editor.input.hasWindowFocus());
+    await(() -> node("Start dictation") == null);
     i.runOnMainSync(
         () -> {
+          RelayAccessibilityService.Field field =
+              RelayAccessibilityService.connected().captureTarget();
+          assertTrue(field == null || !context.getPackageName().equals(field.packageName));
           assertEquals(originalText, overlay.editor.input.getText().toString());
           assertEquals(originalText.length(), overlay.editor.input.getSelectionStart());
           assertEquals(originalText.length(), overlay.editor.input.getSelectionEnd());

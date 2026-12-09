@@ -8,6 +8,23 @@ import android.widget.LinearLayout;
 
 /** External-package editor: no test-only eligibility bypass in the production service. */
 public final class FloatingFixtureActivity extends Activity {
+  private EditText first;
+  private boolean openKeyboard = true;
+
+  @Override
+  public void onWindowFocusChanged(boolean focused) {
+    super.onWindowFocusChanged(focused);
+    if (!focused || !openKeyboard) return;
+    first.requestFocus();
+    first.post(
+        () -> {
+          if (!hasWindowFocus() || !openKeyboard) return;
+          openKeyboard = false;
+          getSystemService(android.view.inputmethod.InputMethodManager.class)
+              .showSoftInput(first, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
+  }
+
   @Override
   public void onCreate(Bundle state) {
     setTheme(android.R.style.Theme_Material_Light_NoActionBar);
@@ -23,6 +40,7 @@ public final class FloatingFixtureActivity extends Activity {
           InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }) {
       EditText editor = new EditText(this);
+      if (first == null) first = editor;
       editor.setInputType(type);
       editor.setHint(type == InputType.TYPE_CLASS_TEXT ? "External editor" : "Password " + type);
       column.addView(editor);
