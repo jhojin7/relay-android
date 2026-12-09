@@ -39,8 +39,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
       () -> {
         if (instance == this) refresh();
       };
-  // Package-private seam for the in-process instrumentation fixture. Production uses own package.
-  java.util.function.Predicate<CharSequence> ownPackage =
+  private final java.util.function.Predicate<CharSequence> ownPackage =
       name -> getPackageName().contentEquals(name);
 
   public static final class Field {
@@ -191,6 +190,11 @@ public final class RelayAccessibilityService extends AccessibilityService {
   }
 
   private boolean eligible(AccessibilityNodeInfo node) {
+    return eligible(node, ownPackage);
+  }
+
+  static boolean eligible(
+      AccessibilityNodeInfo node, java.util.function.Predicate<CharSequence> ownPackage) {
     return node != null
         && node.isEditable()
         && !password(node)
