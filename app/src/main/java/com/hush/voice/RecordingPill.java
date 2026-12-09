@@ -30,13 +30,17 @@ final class RecordingPill extends LinearLayout {
     waveform.setMargins(Ui.dp(context, 12), 0, Ui.dp(context, 12), 0);
     addView(meter, waveform);
     label = Ui.text(context, "00:00", 16, Ui.onSurface(context));
+    label.setMaxWidth(Ui.dp(context, 240));
+    label.setSingleLine(true);
+    label.setEllipsize(android.text.TextUtils.TruncateAt.END);
     label.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
     addView(label, new LayoutParams(-2, -2));
     cancel = Ui.button(context, "✕", false, discard);
     cancel.setContentDescription("Discard recording");
     cancel.setMinWidth(Ui.dp(context, 48));
     cancel.setMinHeight(Ui.dp(context, 48));
-    addView(cancel);
+    cancel.setPadding(0, 0, 0, 0);
+    addView(cancel, new LayoutParams(Ui.dp(context, 48), Ui.dp(context, 48)));
   }
 
   void recording(boolean active) {
