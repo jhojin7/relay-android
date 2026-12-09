@@ -1,0 +1,94 @@
+package com.hush.voice;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** Compact, non-editing capture surface. The waveform only contains microphone levels. */
+final class RecordingPill extends LinearLayout {
+  private final TextView label;
+  private final View dot;
+  private final Meter meter;
+  private final TextView cancel;
+
+  RecordingPill(Context context, Runnable discard) {
+    super(context);
+    setGravity(Gravity.CENTER_VERTICAL);
+    setOrientation(HORIZONTAL);
+    setPadding(Ui.dp(context, 16), Ui.dp(context, 4), Ui.dp(context, 4), Ui.dp(context, 4));
+    setBackground(Ui.shape(context, Ui.surface(context), 32));
+    setElevation(Ui.dp(context, 8));
+    dot = new View(context);
+    dot.setBackground(Ui.shape(context, 0xffd93025, 8));
+    addView(dot, new LayoutParams(Ui.dp(context, 8), Ui.dp(context, 8)));
+    meter = new Meter(context);
+    LayoutParams waveform = new LayoutParams(Ui.dp(context, 76), Ui.dp(context, 36));
+    waveform.setMargins(Ui.dp(context, 12), 0, Ui.dp(context, 12), 0);
+    addView(meter, waveform);
+    label = Ui.text(context, "00:00", 16, Ui.onSurface(context));
+    label.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+    addView(label, new LayoutParams(-2, -2));
+    cancel = Ui.button(context, "✕", false, discard);
+    cancel.setContentDescription("Discard recording");
+    cancel.setMinWidth(Ui.dp(context, 48));
+    cancel.setMinHeight(Ui.dp(context, 48));
+    addView(cancel);
+  }
+
+  void recording(boolean active) {
+    dot.setVisibility(active ? VISIBLE : GONE);
+    meter.setVisibility(active ? VISIBLE : GONE);
+  }
+
+  void label(String text) {
+    label.setText(text);
+  }
+
+  void level(float value) {
+    meter.level(value);
+  }
+
+  void terminal(String text) {
+    recording(false);
+    label(text);
+    cancel.setVisibility(GONE);
+  }
+
+  private static final class Meter extends View {
+    private final float[] levels = new float[15];
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    Meter(Context context) {
+      super(context);
+      setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    void level(float value) {
+      System.arraycopy(levels, 1, levels, 0, levels.length - 1);
+      levels[levels.length - 1] = Math.max(0, Math.min(1, value));
+      invalidate();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+      paint.setColor(Ui.primary(getContext()));
+      float step = (float) getWidth() / levels.length;
+      for (int n = 0; n < levels.length; n++) {
+        float height = Math.max(Ui.dp(getContext(), 2), levels[n] * getHeight());
+        float x = n * step;
+        canvas.drawRoundRect(
+            x,
+            (getHeight() - height) / 2,
+            x + step * .55f,
+            (getHeight() + height) / 2,
+            step,
+            step,
+            paint);
+      }
+    }
+  }
+}
