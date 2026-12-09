@@ -329,6 +329,22 @@ public final class MainActivity extends Activity {
                 .show();
             return true;
           });
+      tile.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+        @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+          super.onInitializeAccessibilityNodeInfo(host, info);
+          info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction( android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, "Copy"));
+          info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.note_edit, "Edit"));
+          info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.note_share, "Share"));
+          info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.note_delete, "Delete"));
+        }
+        @Override public boolean performAccessibilityAction(View host, int action, Bundle args) {
+          if (action == R.id.note_edit) note(n);
+          else if (action == R.id.note_share) share(n.text);
+          else if (action == R.id.note_delete) deleteNote(n);
+          else return super.performAccessibilityAction(host, action, args);
+          return true;
+        }
+      });
       tile.setFocusable(true);
       tile.setContentDescription("Copy note: " + n.text);
       notesContainer.addView(tile);
