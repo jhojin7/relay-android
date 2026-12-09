@@ -33,6 +33,28 @@ public final class MainActivity extends Activity {
     registerReceiver(updates, filter, "com.hush.voice.INTERNAL", null);
   }
 
+  private TextView accessibilityStatus;
+  private final RelayAccessibilityService.Listener accessibilityChanges =
+      () -> runOnUiThread(this::updateAccessibilityStatus);
+  private final android.database.ContentObserver accessibilitySettings =
+      new android.database.ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+          updateAccessibilityStatus();
+        }
+      };
+
+  private void updateAccessibilityStatus() {
+    if (accessibilityStatus == null) return;
+    String status =
+        switch (RelayAccessibilityService.setupState(this)) {
+          case NOT_ENABLED -> "Accessibility not enabled";
+          case ENABLED_NOT_CONNECTED -> "Accessibility enabled but not connected";
+          case CONNECTED -> "Accessibility connected";
+        };
+    if (!status.contentEquals(accessibilityStatus.getText())) accessibilityStatus.setText(status);
+  }
+
   private boolean updatesRegistered;
   private RecordingPanel homePanel;
   private TextView homeRecordLabel;
@@ -353,10 +375,7 @@ public final class MainActivity extends Activity {
       int count = n.text.trim().split("\\s+").length;
       tile.addView(
           Ui.text(
-              this,
-              count + " words  ·  " + Prefs.languageLabel(n.language),
-              10,
-              Ui.muted(this)));
+              this, count + " words  ·  " + Prefs.languageLabel(n.language), 10, Ui.muted(this)));
       tile.setOnClickListener(v -> note(n));
       tile.setFocusable(true);
       tile.setContentDescription("Open note: " + n.text);
@@ -512,6 +531,27 @@ public final class MainActivity extends Activity {
     assistant.addView(
         Ui.button(this, "Open Android assistant settings", false, this::chooseAssistant));
     body.addView(assistant);
+    Ui.gap(body, 20);
+    LinearLayout accessibility = card();
+    accessibility.addView(Ui.bold(this, "Accessibility", 17, Ui.onSurface(this)));
+    accessibilityStatus = Ui.text(this, "", 14, Ui.muted(this));
+    accessibility.addView(accessibilityStatus);
+    updateAccessibilityStatus();
+    accessibility.addView(
+        Ui.text(
+            this,
+            "Reads the focused field only during an explicit dictation. No screenshots. Your"
+                + " keyboard stays selected. Relay must also be the default assistant for recording"
+                + " from the overlay.",
+            14,
+            Ui.muted(this)));
+    accessibility.addView(
+        Ui.button(
+            this,
+            "Open Android Accessibility settings",
+            false,
+            () -> openSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+    body.addView(accessibility);
     Ui.gap(body, 20);
     LinearLayout evaluation = card();
     evaluation.addView(Ui.bold(this, "Evaluation data", 17, Ui.onSurface(this)));
@@ -1067,10 +1107,28 @@ public final class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    RelayAccessibilityService.addListener(accessibilityChanges);
+    getContentResolver()
+        .registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+            false,
+            accessibilitySettings);
+    getContentResolver()
+        .registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
+            false,
+            accessibilitySettings);
     if (root != null && homePanel == null && recordingPanel == null) {
       CloudJobs.recover(this);
       render();
     }
+  }
+
+  @Override
+  protected void onPause() {
+    RelayAccessibilityService.removeListener(accessibilityChanges);
+    getContentResolver().unregisterContentObserver(accessibilitySettings);
+    super.onPause();
   }
 
   @Override

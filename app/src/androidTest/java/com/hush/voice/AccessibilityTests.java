@@ -1,0 +1,148 @@
+package com.hush.voice;
+
+import static com.hush.voice.HushTests.*;
+
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.os.ParcelFileDescriptor;
+import android.view.inputmethod.InputMethodManager;
+import java.io.FileInputStream;
+import java.util.function.BooleanSupplier;
+
+public final class AccessibilityTests {
+  private final Instrumentation i;
+  private AccessibilityFixtureActivity activity;
+  private android.app.Activity settings;
+
+  AccessibilityTests(Instrumentation i) {
+    this.i = i;
+  }
+
+  void setUp() throws Exception {
+    i.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+    shell("settings put secure enabled_accessibility_services null");
+    shell("settings put secure accessibility_enabled 0");
+    await(() -> RelayAccessibilityService.connected() == null);
+  }
+
+  void tearDown() throws Exception {
+    if (settings != null) i.runOnMainSync(() -> settings.finish());
+    if (activity != null) i.runOnMainSync(() -> activity.finish());
+    shell("settings put secure enabled_accessibility_services null");
+    shell("settings put secure accessibility_enabled 0");
+  }
+
+  private void shell(String command) throws Exception {
+    try (ParcelFileDescriptor fd =
+            i.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+                .executeShellCommand(command);
+        FileInputStream in = new FileInputStream(fd.getFileDescriptor())) {
+      in.readAllBytes();
+    }
+  }
+
+  private void await(BooleanSupplier condition) throws Exception {
+    long end = android.os.SystemClock.uptimeMillis() + 15000;
+    while (!condition.getAsBoolean() && android.os.SystemClock.uptimeMillis() < end)
+      Thread.sleep(100);
+    assertTrue(condition.getAsBoolean());
+  }
+
+  public void testKeyboardFocusAndSetupStatus() throws Exception {
+    assertTrue(
+        RelayAccessibilityService.setupState(i.getTargetContext())
+            == RelayAccessibilityService.SetupState.NOT_ENABLED);
+    settings =
+        i.startActivitySync(
+            new Intent(i.getTargetContext(), MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    i.runOnMainSync(
+        () ->
+            ((android.view.View) find(settings.getWindow().getDecorView(), "Settings").getParent())
+                .performClick());
+    i.runOnMainSync(
+        () ->
+            assertNotNull(find(settings.getWindow().getDecorView(), "Accessibility not enabled")));
+    shell("appops set com.hush.voice ACCESS_RESTRICTED_SETTINGS allow");
+    shell(
+        "settings put secure enabled_accessibility_services"
+            + " com.hush.voice/.RelayAccessibilityService");
+    shell("settings put secure accessibility_enabled 1");
+    await(() -> RelayAccessibilityService.connected() != null);
+    assertTrue(
+        RelayAccessibilityService.setupState(i.getTargetContext())
+            == RelayAccessibilityService.SetupState.CONNECTED);
+    i.runOnMainSync(
+        () -> assertNotNull(find(settings.getWindow().getDecorView(), "Accessibility connected")));
+    i.runOnMainSync(
+        () -> {
+          assertTrue(RelayAccessibilityService.connected().state().field == null);
+          assertNotNull(RelayAccessibilityService.connected().overlayWindowManager());
+        });
+    activity =
+        (AccessibilityFixtureActivity)
+            i.startActivitySync(
+                new Intent(i.getTargetContext(), AccessibilityFixtureActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    i.runOnMainSync(
+        () -> {
+          activity.first.requestFocus();
+          activity.first.postDelayed(
+              () ->
+                  activity
+                      .getSystemService(InputMethodManager.class)
+                      .showSoftInput(activity.first, InputMethodManager.SHOW_IMPLICIT),
+              500);
+        });
+    await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    assertNull(RelayAccessibilityService.connected().state().field);
+    i.runOnMainSync(
+        () -> {
+          RelayAccessibilityService.connected().ownPackage = name -> false;
+          activity.second.requestFocus();
+        });
+    await(() -> RelayAccessibilityService.connected().state().field != null);
+    assertTrue(RelayAccessibilityService.connected().state().keyboardTop >= 0);
+    i.runOnMainSync(
+        () -> {
+          activity.second.setText("xx");
+          activity.second.requestFocus();
+          activity.second.setSelection(2);
+        });
+    await(
+        () ->
+            RelayAccessibilityService.connected().state().field != null
+                && RelayAccessibilityService.connected().state().field.selectionStart == 2);
+    i.runOnMainSync(
+        () ->
+            activity
+                .getSystemService(InputMethodManager.class)
+                .hideSoftInputFromWindow(activity.second.getWindowToken(), 0));
+    await(() -> !RelayAccessibilityService.connected().state().keyboardVisible);
+    assertNotNull(RelayAccessibilityService.connected().state().field);
+    i.runOnMainSync(() -> activity.password.requestFocus());
+    await(() -> RelayAccessibilityService.connected().state().field == null);
+    i.runOnMainSync(() -> activity.finish());
+    i.waitForIdleSync();
+    // Exercise the lifecycle gap independently of Android's usually immediate reconnect.
+    i.runOnMainSync(() -> RelayAccessibilityService.connected().onUnbind(new Intent()));
+    assertTrue(
+        RelayAccessibilityService.setupState(i.getTargetContext())
+            == RelayAccessibilityService.SetupState.ENABLED_NOT_CONNECTED);
+    i.runOnMainSync(
+        () ->
+            assertNotNull(
+                find(
+                    settings.getWindow().getDecorView(),
+                    "Accessibility enabled but not connected")));
+    shell("settings put secure enabled_accessibility_services null");
+    shell("settings put secure accessibility_enabled 0");
+    await(() -> RelayAccessibilityService.connected() == null);
+    assertTrue(
+        RelayAccessibilityService.setupState(i.getTargetContext())
+            == RelayAccessibilityService.SetupState.NOT_ENABLED);
+    i.runOnMainSync(
+        () ->
+            assertNotNull(find(settings.getWindow().getDecorView(), "Accessibility not enabled")));
+  }
+}
