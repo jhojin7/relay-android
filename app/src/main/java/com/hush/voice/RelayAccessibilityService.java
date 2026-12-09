@@ -216,6 +216,8 @@ public final class RelayAccessibilityService extends AccessibilityService {
     if (instance != this) return null;
     AccessibilityNodeInfo node = focusedInput();
     try {
+      // Selection may have changed since the last subscribed focus/window event.
+      if (node == null || !node.refresh()) return null;
       return eligible(node) ? new Field(node) : null;
     } finally {
       recycle(node);
