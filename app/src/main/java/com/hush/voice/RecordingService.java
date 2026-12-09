@@ -55,10 +55,14 @@ public final class RecordingService extends Service {
   }
 
   private static void setup(Context context) {
+    // Without microphone access, open the permission flow; otherwise show setup status.
+    boolean microphone =
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            == PackageManager.PERMISSION_GRANTED;
     context.startActivity(
         new Intent(context, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra("setup", true));
+            .putExtra(microphone ? "setup" : "dictate", true));
   }
 
   @Override
@@ -91,7 +95,11 @@ public final class RecordingService extends Service {
         return START_NOT_STICKY;
       }
       if (overlay != null) {
-        if (!overlay.finished()) return START_NOT_STICKY;
+        if (!overlay.finished()) {
+          // A second press while recording finishes the capture, like the notification Stop.
+          overlay.stop();
+          return START_NOT_STICKY;
+        }
         generation++;
         overlay.close();
         overlay = null;
