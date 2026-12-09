@@ -76,7 +76,11 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
     TextView mode =
         Ui.text(
             c,
-            Prefs.description(c) + "  ·  " + Prefs.language(c).toUpperCase(java.util.Locale.ROOT),
+            Prefs.description(c)
+                + "  ·  "
+                + (Prefs.cloud(c)
+                    ? Prefs.languageLabel(Prefs.language(c))
+                    : Prefs.language(c).toUpperCase(java.util.Locale.ROOT)),
             11,
             Ui.MUTED);
     mode.setLetterSpacing(.08f);

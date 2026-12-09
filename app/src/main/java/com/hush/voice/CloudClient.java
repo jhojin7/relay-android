@@ -56,7 +56,7 @@ final class CloudClient {
     return c;
   }
 
-  private static String transcriptionPrompt() {
+  static String transcriptionPrompt() {
     // Keep style guidance and future dictionary additions here. This short example's UTF-8
     // byte count is below 224, a conservative upper bound for Whisper's byte-level tokens.
     // Any future dictionary additions must share Groq's total 224-token budget.

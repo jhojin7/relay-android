@@ -341,7 +341,7 @@ public final class MainActivity extends Activity {
       Ui.gap(tile, 10);
       int count = n.text.trim().split("\\s+").length;
       tile.addView(
-          Ui.text(this, count + " words  ·  " + n.language.toUpperCase(Locale.ROOT), 10, Ui.MUTED));
+          Ui.text(this, count + " words  ·  " + Prefs.languageLabel(n.language), 10, Ui.MUTED));
       tile.setOnClickListener(v -> note(n));
       tile.setFocusable(true);
       tile.setContentDescription("Open note: " + n.text);

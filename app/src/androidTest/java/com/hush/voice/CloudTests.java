@@ -192,7 +192,7 @@ public final class CloudTests {
               wave("auto.wav"), endpoint, "provider/model:2026", "", Prefs.language(context));
       String body = http.sent.toString(StandardCharsets.UTF_8.name());
       assertFalse(body.contains("name=\"language\""));
-      String prompt = "오늘 meeting에서 deadline이랑 API 얘기했어요.";
+      String prompt = CloudClient.transcriptionPrompt();
       assertTrue(body.contains("name=\"prompt\"\r\n\r\n" + prompt + "\r\n"));
       assertTrue(prompt.getBytes(StandardCharsets.UTF_8).length <= 224);
       assertNull(http.getRequestProperty("Authorization"));
