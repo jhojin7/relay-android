@@ -49,6 +49,21 @@ public final class AccessibilityTests {
     assertTrue(condition.getAsBoolean());
   }
 
+  private void awaitSelection(int start, int end) throws Exception {
+    await(
+        () -> {
+          java.util.concurrent.atomic.AtomicBoolean matches =
+              new java.util.concurrent.atomic.AtomicBoolean();
+          i.runOnMainSync(
+              () -> {
+                RelayAccessibilityService.Field field = service.captureTarget(name -> false);
+                matches.set(
+                    field != null && field.selectionStart == start && field.selectionEnd == end);
+              });
+          return matches.get();
+        });
+  }
+
   public void testPasswordInputTypesWithoutPasswordFlag() {
     android.view.accessibility.AccessibilityNodeInfo node =
         android.view.accessibility.AccessibilityNodeInfo.obtain();
@@ -141,7 +156,7 @@ public final class AccessibilityTests {
           activity.second.requestFocus();
           activity.second.setSelection(2);
         });
-    i.waitForIdleSync();
+    awaitSelection(2, 2);
     i.runOnMainSync(
         () -> {
           assertNull(RelayAccessibilityService.connected().captureTarget());
@@ -151,8 +166,9 @@ public final class AccessibilityTests {
           assertEquals(activity.getPackageName(), target.packageName);
           activity.second.setSelection(0, 2);
         });
-    i.waitForIdleSync();
-    i.runOnMainSync(() -> {
+    awaitSelection(0, 2);
+    i.runOnMainSync(
+        () -> {
           RelayAccessibilityService.Field selected = service.captureTarget(name -> false);
           assertNotNull(selected);
           assertTrue(selected.selectionStart == 0 && selected.selectionEnd == 2);
