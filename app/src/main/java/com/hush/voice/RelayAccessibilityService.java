@@ -165,8 +165,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
   }
 
   private AccessibilityNodeInfo focusedInput() {
-    AccessibilityNodeInfo root = getRootInActiveWindow();
-    return root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+    return findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
   }
 
   private boolean eligible(AccessibilityNodeInfo node) {
