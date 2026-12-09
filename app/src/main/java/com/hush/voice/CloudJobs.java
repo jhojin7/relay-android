@@ -12,11 +12,18 @@ final class CloudJobs {
     void complete(String text, long noteId);
 
     void failed(String message);
+
+    /** Existing retry callers resolve immediately; a pill can hold this durable result. */
+    default void ready(TranscriptDraft draft) {
+      long id = draft.resolveImmediately();
+      if (id > 0) complete(draft.receivedText, id);
+      else failed("Recording is no longer pending.");
+    }
   }
 
   static final ExecutorService workers = Executors.newFixedThreadPool(2);
   private static final Set<String> active = ConcurrentHashMap.newKeySet();
-  private static final Object storageLock = new Object();
+  private static final Object storageLock = NoteStore.STORAGE_LOCK;
 
   static void changed(Context c) {
     c.sendBroadcast(
@@ -47,20 +54,24 @@ final class CloudJobs {
     Context app = context.getApplicationContext();
     workers.execute(
         () -> {
-          String text = null, error = null;
-          long noteId = -1;
+          String error = null;
+          TranscriptDraft draft = null;
           File audio = new File(directory(app), p.file);
           try (NoteStore store = new NoteStore(app)) {
-            store.pendingState(p.id, "uploading", p.seconds);
             try {
-              String key = CredentialStore.get(app, p.endpoint);
-              if (p.endpoint.equals(Prefs.GROQ_URL) && key.isEmpty())
-                throw new IOException(
-                    "No API key for this endpoint. Configure it in Settings, then retry.");
-              text = client.transcribe(audio, p.endpoint, p.model, key, p.language);
               synchronized (storageLock) {
-                noteId = store.completePending(p, text);
-                if (noteId > 0 && !p.retain) audio.delete();
+                draft = store.pendingDraft(p.id);
+              }
+              if (draft == null) {
+                store.pendingState(p.id, "uploading", p.seconds);
+                String key = CredentialStore.get(app, p.endpoint);
+                if (p.endpoint.equals(Prefs.GROQ_URL) && key.isEmpty())
+                  throw new IOException(
+                      "No API key for this endpoint. Configure it in Settings, then retry.");
+                String text = client.transcribe(audio, p.endpoint, p.model, key, p.language);
+                synchronized (storageLock) {
+                  draft = store.preparePending(p, text);
+                }
               }
             } catch (Exception e) {
               store.pendingState(p.id, "failed", p.seconds);
@@ -74,17 +85,20 @@ final class CloudJobs {
           } finally {
             active.remove(p.id);
           }
-          String result = text, message = error;
-          long id = noteId;
+          String message = error;
+          TranscriptDraft result = draft;
           new Handler(Looper.getMainLooper())
               .post(
                   () -> {
-                    if (message != null) callback.failed(message);
-                    else if (id > 0) {
-                      if (Prefs.autoCopy(app)) Prefs.copy(app, result);
-                      callback.complete(result, id);
-                    } else callback.failed("Recording is no longer pending.");
-                    changed(app);
+                    try {
+                      if (message != null) callback.failed(message);
+                      else if (result != null) callback.ready(result);
+                      else callback.failed("Recording is no longer pending.");
+                    } catch (RuntimeException e) {
+                      callback.failed("Couldn't save the transcription. Audio is kept locally.");
+                    } finally {
+                      changed(app);
+                    }
                   });
         });
   }
@@ -100,10 +114,11 @@ final class CloudJobs {
     Set<String> keep = new HashSet<>();
     File directory = directory(c);
     try (NoteStore store = new NoteStore(c)) {
+      store.recoverDraft();
       keep.addAll(store.evaluationFiles());
       for (NoteStore.Pending p : store.pending()) {
         keep.add(p.file);
-        if (busy(p.id)) continue;
+        if (busy(p.id) || p.state.equals("draft")) continue;
         File audio = new File(directory, p.file);
         try {
           int seconds = WavFile.repair(audio);

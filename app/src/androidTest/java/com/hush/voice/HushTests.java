@@ -88,7 +88,7 @@ public final class HushTests {
     }
   }
 
-  static final class Capture implements DictationEngine.Listener {
+  static class Capture implements DictationEngine.Listener {
     String text = "", error = "", status = "";
     int saved;
     boolean provisional;
@@ -131,6 +131,7 @@ public final class HushTests {
 
   protected void tearDown() throws Exception {
     main(() -> engine.close());
+    getInstrumentation().getUiAutomation().dropShellPermissionIdentity();
   }
 
   public void testDynamicPaletteFollowsContextAndKeepsReadableText() {
@@ -323,6 +324,101 @@ public final class HushTests {
       assertEquals("Edited note", s.list("").get(0).text);
       s.delete(id);
       assertTrue(s.list("").isEmpty());
+    }
+  }
+
+  public void testResolvedDraftSavesReceivedAndFinalTextOnce() {
+    try (NoteStore s = new NoteStore(context)) {
+      TranscriptDraft draft = s.prepareDraft("Received words", "en-US", 4);
+      assertTrue(s.list("").isEmpty());
+      long id = draft.resolve("Corrected words");
+      assertTrue(id > 0);
+      assertEquals(-1L, draft.resolve("Duplicate"));
+      draft.discard();
+      assertEquals(1, s.list("").size());
+      assertEquals("Corrected words", s.list("").get(0).text);
+      assertEquals("Received words", s.list("").get(0).originalText);
+    }
+  }
+
+  public void testDiscardedDraftWritesNothing() {
+    try (NoteStore s = new NoteStore(context)) {
+      TranscriptDraft draft = s.prepareDraft("Discard me", "en-US", 1);
+      draft.discard();
+      assertEquals(-1L, draft.resolve("Too late"));
+      assertTrue(s.list("").isEmpty());
+      assertFalse(s.recoverDraft());
+    }
+  }
+
+  public void testInterruptedResultRecoversIntoNotesWithoutCopying() {
+    getInstrumentation()
+        .getUiAutomation()
+        .adoptShellPermissionIdentity("android.permission.READ_CLIPBOARD_IN_BACKGROUND");
+    Prefs.copy(context, "Existing clipboard");
+    Prefs.get(context).edit().putBoolean("copy", true).commit();
+    try (NoteStore s = new NoteStore(context)) {
+      s.draft("Earlier partial", "en-US", 1);
+      s.prepareDraft("Completed transcription", "en-US", 5);
+      // A previous process owns the durable row; no callback or in-memory handle survives.
+      s.getWritableDatabase().execSQL("UPDATE transcript_drafts SET owner='previous-process'");
+    }
+    try (NoteStore reopened = new NoteStore(context)) {
+      assertTrue(reopened.recoverDraft());
+      assertFalse(reopened.recoverDraft());
+      assertEquals(1, reopened.list("").size());
+      assertEquals("Completed transcription", reopened.list("").get(0).text);
+      assertEquals("Completed transcription", reopened.list("").get(0).originalText);
+    }
+    main(
+        () ->
+            assertEquals(
+                "Existing clipboard",
+                ((android.content.ClipboardManager)
+                        context.getSystemService(Context.CLIPBOARD_SERVICE))
+                    .getPrimaryClip()
+                    .getItemAt(0)
+                    .getText()
+                    .toString()));
+    getInstrumentation().getUiAutomation().dropShellPermissionIdentity();
+  }
+
+  public void testOpeningNotesDoesNotResolveLiveDraft() {
+    try (NoteStore s = new NoteStore(context)) {
+      TranscriptDraft draft = s.prepareDraft("Still editing", "en-US", 2);
+      assertFalse(s.recoverDraft());
+      assertTrue(s.list("").isEmpty());
+      draft.discard();
+    }
+  }
+
+  public void testSystemResultCanWaitForResolution() {
+    TranscriptDraft[] result = new TranscriptDraft[1];
+    Capture waiting =
+        new Capture() {
+          public void ready(TranscriptDraft draft, boolean provisional) {
+            result[0] = draft;
+          }
+        };
+    main(
+        () -> {
+          engine.close();
+          engine = new DictationEngine(context, waiting, fake);
+          engine.start(false);
+          fake.partial("Partial words");
+          engine.stop();
+          fake.result("Received system words");
+          assertEquals(0, waiting.saved);
+          assertNotNull(result[0]);
+          engine.close();
+        });
+    try (NoteStore s = new NoteStore(context)) {
+      assertTrue(s.list("").isEmpty());
+      assertFalse(s.recoverDraft());
+      assertTrue(result[0].resolve("Edited system words") > 0);
+      assertEquals(1, s.list("").size());
+      assertEquals("Received system words", s.list("").get(0).originalText);
+      assertEquals("Edited system words", s.list("").get(0).text);
     }
   }
 

@@ -18,6 +18,12 @@ final class DictationEngine implements RecognitionListener, DictationController 
 
     void saved(String text, long id, boolean provisional);
 
+    /** Override to hold the durable result for editing, then resolve or discard it. */
+    default void ready(TranscriptDraft draft, boolean provisional) {
+      long id = draft.resolveImmediately();
+      if (id > 0) saved(draft.receivedText, id, provisional);
+    }
+
     void error(String message);
   }
 
@@ -233,9 +239,8 @@ final class DictationEngine implements RecognitionListener, DictationController 
       return;
     }
     try {
-      long id = store.save(t, language, elapsed);
-      if (Prefs.autoCopy(context)) Prefs.copy(context, t);
-      listener.saved(t, id, provisional || provisionalSegments);
+      TranscriptDraft draft = store.prepareDraft(t, language, elapsed);
+      listener.ready(draft, provisional || provisionalSegments);
     } catch (RuntimeException e) {
       listener.error("Couldn't finish saving. Your recovered draft will appear when Hush reopens.");
     }
@@ -351,7 +356,7 @@ final class DictationEngine implements RecognitionListener, DictationController 
           case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
               "Microphone access is blocked. Enable it in Android Settings.";
           case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-              SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                  SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
               "This language isn't ready. Download its speech model from Settings, or choose"
                   + " another language.";
           case SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->

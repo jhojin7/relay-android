@@ -40,6 +40,7 @@ public final class CloudTests {
 
   void tearDown() {
     await(() -> !RecordingOwnership.capturing() && !CloudJobs.any());
+    instrumentation.getUiAutomation().dropShellPermissionIdentity();
   }
 
   interface Condition {
@@ -623,6 +624,237 @@ public final class CloudTests {
     try (NoteStore s = new NoteStore(context)) {
       assertEquals(1, s.evaluationCount());
     }
+  }
+
+  public void testCloudDraftDiscardDeletesEvenRetainedAudio() throws Exception {
+    File audio = wave("discard-draft.wav");
+    try (NoteStore s = new NoteStore(context)) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "discard-draft",
+              123L,
+              audio.getName(),
+              Prefs.GROQ_URL,
+              "model",
+              "en-US",
+              1,
+              "ready",
+              true,
+              "groq");
+      s.addPending(p);
+      TranscriptDraft draft = s.preparePending(p, "Received cloud text");
+      assertTrue(audio.exists());
+      assertTrue(s.list("").isEmpty());
+      draft.discard();
+      assertFalse(audio.exists());
+      assertTrue(s.pending().isEmpty());
+      assertEquals(0, s.evaluationCount());
+      assertEquals(-1L, draft.resolve("Too late"));
+      assertTrue(s.list("").isEmpty());
+    }
+  }
+
+  public void testCloudDraftResolveCommitsBothTextsBeforeDeletingAudio() throws Exception {
+    File audio = wave("resolve-draft.wav");
+    try (NoteStore s = new NoteStore(context)) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "resolve-draft", 123L, audio.getName(), Prefs.GROQ_URL, "model", "en-US", 1, "ready");
+      s.addPending(p);
+      TranscriptDraft draft = s.preparePending(p, "Received cloud text");
+      TranscriptDraft duplicate =
+          s.preparePending(p, "A second response must not replace the original");
+      assertEquals("Received cloud text", duplicate.receivedText);
+      assertTrue(audio.exists());
+      // A failed local commit must leave both the text and audio retryable.
+      s.getWritableDatabase()
+          .execSQL(
+              "CREATE TRIGGER fail_note BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'Synthetic"
+                  + " full disk'); END");
+      try {
+        draft.resolve("Edited cloud text");
+        throw new AssertionError("Expected local commit failure");
+      } catch (android.database.sqlite.SQLiteException expected) {
+      }
+      assertTrue(audio.exists());
+      assertTrue(s.list("").isEmpty());
+      assertEquals(1, s.pending().size());
+      s.getWritableDatabase().execSQL("DROP TRIGGER fail_note");
+      long id = draft.resolve("Edited cloud text");
+      assertTrue(id > 0);
+      assertFalse(audio.exists());
+      assertEquals(-1L, duplicate.resolve("Duplicate"));
+      assertEquals(1, s.list("").size());
+      assertEquals("Received cloud text", s.list("").get(0).originalText);
+      assertEquals("Edited cloud text", s.list("").get(0).text);
+      assertEquals(123L, s.list("").get(0).created);
+      assertTrue(s.pending().isEmpty());
+    }
+  }
+
+  public void testDeletingPendingRecordingAlsoDiscardsItsCompletedDraft() throws Exception {
+    File audio = wave("deleted-draft.wav");
+    TranscriptDraft draft;
+    try (NoteStore s = new NoteStore(context)) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "deleted-draft", 1L, audio.getName(), Prefs.GROQ_URL, "model", "en-US", 1, "ready");
+      s.addPending(p);
+      draft = s.preparePending(p, "Discarded completed text");
+      s.removePending(p.id);
+    }
+    assertEquals(-1L, draft.resolve("Must not come back"));
+    CloudJobs.recover(context);
+    try (NoteStore s = new NoteStore(context)) {
+      assertTrue(s.list("").isEmpty());
+      assertTrue(s.pending().isEmpty());
+    }
+    assertFalse(audio.exists());
+  }
+
+  public void testCloudDraftRecoveryKeepsRetentionAndNeverCopies() throws Exception {
+    File audio = wave("recover-draft.wav");
+    instrumentation
+        .getUiAutomation()
+        .adoptShellPermissionIdentity("android.permission.READ_CLIPBOARD_IN_BACKGROUND");
+    Prefs.get(context).edit().putBoolean("copy", true).commit();
+    Prefs.copy(context, "Existing clipboard");
+    try (NoteStore s = new NoteStore(context)) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "recover-draft",
+              123L,
+              audio.getName(),
+              Prefs.GROQ_URL,
+              "model",
+              "en-US",
+              1,
+              "ready",
+              true,
+              "groq");
+      s.addPending(p);
+      s.preparePending(p, "Recovered cloud text");
+      s.getWritableDatabase().execSQL("UPDATE transcript_drafts SET owner='previous-process'");
+    }
+    CloudJobs.recover(context);
+    try (NoteStore s = new NoteStore(context)) {
+      assertEquals(1, s.list("").size());
+      assertEquals("Recovered cloud text", s.list("").get(0).originalText);
+      assertTrue(s.pending().isEmpty());
+      assertEquals(1, s.evaluationCount());
+      assertFalse(s.recoverDraft());
+    }
+    assertTrue(audio.exists());
+    main(
+        () ->
+            assertEquals(
+                "Existing clipboard",
+                ((ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE))
+                    .getPrimaryClip()
+                    .getItemAt(0)
+                    .getText()
+                    .toString()));
+    instrumentation.getUiAutomation().dropShellPermissionIdentity();
+  }
+
+  public void testCloudResultCanWaitForResolution() throws Exception {
+    groq();
+    Audio audio = new Audio();
+    TranscriptDraft[] result = new TranscriptDraft[1];
+    HushTests.Capture waiting =
+        new HushTests.Capture() {
+          public void ready(TranscriptDraft draft, boolean provisional) {
+            result[0] = draft;
+          }
+        };
+    CloudDictationEngine[] engine = new CloudDictationEngine[1];
+    main(
+        () -> {
+          engine[0] =
+              new CloudDictationEngine(
+                  context,
+                  waiting,
+                  () -> audio,
+                  new CloudClient(url -> new Http(200, "{\"text\":\"Received cloud words\"}")));
+          engine[0].start(false);
+        });
+    audio.waitForFrames();
+    main(engine[0]::stop);
+    await(() -> result[0] != null || waiting.saved > 0);
+    main(
+        () -> {
+          assertEquals(0, waiting.saved);
+          assertNotNull(result[0]);
+          engine[0].close();
+        });
+    try (NoteStore s = new NoteStore(context)) {
+      assertTrue(s.list("").isEmpty());
+      assertEquals("draft", s.pending().get(0).state);
+      File recorded = new File(CloudJobs.directory(context), s.pending().get(0).file);
+      assertTrue(recorded.exists());
+      result[0].discard();
+      assertFalse(recorded.exists());
+      assertTrue(s.list("").isEmpty());
+      assertTrue(s.pending().isEmpty());
+    }
+  }
+
+  public void testCompletedCloudRetryKeepsReceivedMetadataWithoutAnotherUpload() throws Exception {
+    File audio = wave("completed-retry.wav");
+    NoteStore.Pending p =
+        new NoteStore.Pending(
+            "completed-retry",
+            123L,
+            audio.getName(),
+            Prefs.GROQ_URL,
+            "received-model",
+            "en-US",
+            1,
+            "ready",
+            true,
+            "received-provider");
+    try (NoteStore s = new NoteStore(context)) {
+      s.addPending(p);
+      s.preparePending(p, "Already received text");
+      // Settings may have changed after a local commit failure. The staged response still
+      // belongs to the provider/model that produced it.
+      s.configurePending(
+          p.id, "https://example.com/transcribe", "new-model", "ko-KR", "new-provider");
+    }
+    CountDownLatch completed = new CountDownLatch(1);
+    int[] uploads = {0};
+    CloudJobs.submit(
+        context,
+        p,
+        new CloudClient(
+            url -> {
+              uploads[0]++;
+              throw new IOException("Unexpected upload");
+            }),
+        new CloudJobs.Result() {
+          public void complete(String text, long id) {
+            completed.countDown();
+          }
+
+          public void failed(String message) {
+            completed.countDown();
+          }
+        });
+    assertTrue(completed.await(10, TimeUnit.SECONDS));
+    assertEquals(0, uploads[0]);
+    try (NoteStore s = new NoteStore(context);
+        android.database.Cursor c =
+            s.getReadableDatabase()
+                .rawQuery("SELECT original_text,provider,model FROM evaluation", null)) {
+      assertEquals(1, s.list("").size());
+      assertEquals("Already received text", s.list("").get(0).originalText);
+      assertEquals("en-US", s.list("").get(0).language);
+      assertTrue(c.moveToFirst());
+      assertEquals("Already received text", c.getString(0));
+      assertEquals("received-provider", c.getString(1));
+      assertEquals("received-model", c.getString(2));
+    }
+    assertTrue(audio.exists());
   }
 
   public void testPendingCommitIsAtomicAndDoesNotDuplicate() throws Exception {

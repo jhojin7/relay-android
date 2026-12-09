@@ -8,18 +8,21 @@ import java.util.*;
 /** App-private transcripts; a single durable draft protects against process loss. */
 public final class NoteStore extends SQLiteOpenHelper {
   private final Context context;
+  static final Object STORAGE_LOCK = new Object();
+  private static final String PROCESS = UUID.randomUUID().toString();
 
   public static final class Note {
     public final long id, created;
-    public final String text, language;
+    public final String text, language, originalText;
     public final int seconds;
 
-    Note(long i, long c, String t, String l, int s) {
+    Note(long i, long c, String t, String l, int s, String original) {
       id = i;
       created = c;
       text = t;
       language = l;
       seconds = s;
+      originalText = original;
     }
   }
 
@@ -168,41 +171,152 @@ public final class NoteStore extends SQLiteOpenHelper {
     v.put("model", model);
     v.put("language", language);
     v.put("provider", provider);
-    getWritableDatabase().update("pending", v, "id=?", new String[] {id});
+    getWritableDatabase().update("pending", v, "id=? AND state<>'draft'", new String[] {id});
   }
 
   void removePending(String id) {
-    getWritableDatabase().delete("pending", "id=?", new String[] {id});
+    synchronized (STORAGE_LOCK) {
+      SQLiteDatabase db = getWritableDatabase();
+      db.beginTransaction();
+      try {
+        db.delete("transcript_drafts", "pending_id=?", new String[] {id});
+        db.delete("pending", "id=?", new String[] {id});
+        db.setTransactionSuccessful();
+      } finally {
+        db.endTransaction();
+      }
+    }
   }
 
+  /** Compatibility for callers that immediately save a retried recording. */
   long completePending(Pending p, String text) {
+    TranscriptDraft draft = preparePending(p, text);
+    return draft == null ? -1 : draft.resolve(text);
+  }
+
+  /** Stages a completed system transcript and atomically replaces its partial snapshot. */
+  public TranscriptDraft prepareDraft(String text, String language, int seconds) {
+    requireText(text);
+    synchronized (STORAGE_LOCK) {
+      SQLiteDatabase db = getWritableDatabase();
+      db.beginTransaction();
+      try {
+        String id = UUID.randomUUID().toString();
+        insertTranscriptDraft(db, id, System.currentTimeMillis(), text, language, seconds, null);
+        db.delete("draft", null, null);
+        db.setTransactionSuccessful();
+        return new TranscriptDraft(context, id, text);
+      } finally {
+        db.endTransaction();
+      }
+    }
+  }
+
+  TranscriptDraft pendingDraft(String pendingId) {
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery(
+                "SELECT id,text FROM transcript_drafts WHERE pending_id=?",
+                new String[] {pendingId})) {
+      return c.moveToFirst() ? new TranscriptDraft(context, c.getString(0), c.getString(1)) : null;
+    }
+  }
+
+  TranscriptDraft preparePending(Pending p, String text) {
+    requireText(text);
+    synchronized (STORAGE_LOCK) {
+      SQLiteDatabase db = getWritableDatabase();
+      db.beginTransaction();
+      try {
+        TranscriptDraft existing = pendingDraft(p.id);
+        if (existing != null) return existing;
+        Pending stored = findPending(p.id);
+        if (stored == null) return null;
+        String id = UUID.randomUUID().toString();
+        insertTranscriptDraft(
+            db, id, stored.created, text, stored.language, stored.seconds, stored.id);
+        pendingState(stored.id, "draft", stored.seconds);
+        db.setTransactionSuccessful();
+        return new TranscriptDraft(context, id, text);
+      } finally {
+        db.endTransaction();
+      }
+    }
+  }
+
+  private Pending findPending(String id) {
+    for (Pending p : pending()) if (p.id.equals(id)) return p;
+    return null;
+  }
+
+  private static void requireText(String text) {
+    if (text == null || text.trim().isEmpty()) throw new IllegalArgumentException("Text is empty");
+  }
+
+  private static void insertTranscriptDraft(
+      SQLiteDatabase db,
+      String id,
+      long created,
+      String text,
+      String language,
+      int seconds,
+      String pendingId) {
+    ContentValues v = new ContentValues();
+    v.put("id", id);
+    v.put("created", created);
+    v.put("text", text);
+    v.put("language", language);
+    v.put("seconds", seconds);
+    v.put("pending_id", pendingId);
+    v.put("owner", PROCESS);
+    db.insertOrThrow("transcript_drafts", null, v);
+  }
+
+  // Called under STORAGE_LOCK. File removal follows the successful SQLite transaction.
+  long resolveDraft(String draftId, String finalText, boolean discard) {
+    if (!discard) requireText(finalText);
     SQLiteDatabase db = getWritableDatabase();
+    String deleteFile = null;
+    long noteId = -1;
     db.beginTransaction();
     try {
-      try (Cursor c = db.rawQuery("SELECT id FROM pending WHERE id=?", new String[] {p.id})) {
+      try (Cursor c =
+          db.rawQuery(
+              "SELECT created,text,language,seconds,pending_id FROM transcript_drafts WHERE id=?",
+              new String[] {draftId})) {
         if (!c.moveToFirst()) return -1;
+        String pendingId = c.getString(4);
+        Pending p = pendingId == null ? null : findPending(pendingId);
+        if (!discard) {
+          ContentValues v = new ContentValues();
+          v.put("created", c.getLong(0));
+          v.put("text", finalText.trim());
+          v.put("original_text", c.getString(1));
+          v.put("language", c.getString(2));
+          v.put("seconds", c.getInt(3));
+          noteId = db.insertOrThrow("notes", null, v);
+          if (p != null && p.retain) {
+            ContentValues evaluation = new ContentValues();
+            evaluation.put("note_id", noteId);
+            evaluation.put("file", p.file);
+            evaluation.put("original_text", c.getString(1));
+            evaluation.put("provider", p.provider);
+            evaluation.put("model", p.model);
+            db.insertOrThrow("evaluation", null, evaluation);
+          }
+        }
+        if (p != null) {
+          if (discard || !p.retain) deleteFile = p.file;
+          db.delete("pending", "id=?", new String[] {p.id});
+        }
+        db.delete("transcript_drafts", "id=?", new String[] {draftId});
       }
-      ContentValues v = new ContentValues();
-      v.put("created", p.created);
-      v.put("text", text.trim());
-      v.put("language", p.language);
-      v.put("seconds", p.seconds);
-      long id = db.insertOrThrow("notes", null, v);
-      if (p.retain) {
-        ContentValues evaluation = new ContentValues();
-        evaluation.put("note_id", id);
-        evaluation.put("file", p.file);
-        evaluation.put("original_text", text);
-        evaluation.put("provider", p.provider);
-        evaluation.put("model", p.model);
-        db.insertOrThrow("evaluation", null, evaluation);
-      }
-      db.delete("pending", "id=?", new String[] {p.id});
       db.setTransactionSuccessful();
-      return id;
     } finally {
       db.endTransaction();
     }
+    if (deleteFile != null) new java.io.File(CloudJobs.directory(context), deleteFile).delete();
+    return noteId;
   }
 
   public void draft(String text, String language, int seconds) {
@@ -217,33 +331,34 @@ public final class NoteStore extends SQLiteOpenHelper {
 
   public long save(String text, String language, int seconds) {
     if (text.trim().isEmpty()) return -1;
-    SQLiteDatabase db = getWritableDatabase();
-    db.beginTransaction();
-    try {
-      ContentValues v = new ContentValues();
-      v.put("created", System.currentTimeMillis());
-      v.put("text", text.trim());
-      v.put("language", language);
-      v.put("seconds", seconds);
-      long id = db.insertOrThrow("notes", null, v);
-      db.delete("draft", null, null);
-      db.setTransactionSuccessful();
-      return id;
-    } finally {
-      db.endTransaction();
-    }
+    return prepareDraft(text, language, seconds).resolve(text);
   }
 
+  /** Recovers interrupted text to Notes only. Live drafts in this process remain unresolved. */
   public boolean recoverDraft() {
-    try (Cursor c =
-        getReadableDatabase()
-            .rawQuery("SELECT text, language, seconds FROM draft WHERE id=1", null)) {
-      if (c.moveToFirst()) {
-        save(c.getString(0), c.getString(1), c.getInt(2));
-        return true;
+    synchronized (STORAGE_LOCK) {
+      boolean recovered = false;
+      try (Cursor c =
+          getReadableDatabase()
+              .rawQuery("SELECT text, language, seconds FROM draft WHERE id=1", null)) {
+        if (c.moveToFirst()) {
+          save(c.getString(0), c.getString(1), c.getInt(2));
+          recovered = true;
+        }
       }
+      List<TranscriptDraft> interrupted = new ArrayList<>();
+      try (Cursor c =
+          getReadableDatabase()
+              .rawQuery(
+                  "SELECT id,text FROM transcript_drafts WHERE owner<>?", new String[] {PROCESS})) {
+        while (c.moveToNext())
+          interrupted.add(new TranscriptDraft(context, c.getString(0), c.getString(1)));
+      }
+      for (TranscriptDraft draft : interrupted) {
+        if (draft.resolve(draft.receivedText) > 0) recovered = true;
+      }
+      return recovered;
     }
-    return false;
   }
 
   public void discardDraft() {
@@ -256,11 +371,18 @@ public final class NoteStore extends SQLiteOpenHelper {
     try (Cursor c =
         getReadableDatabase()
             .rawQuery(
-                "SELECT id,created,text,language,seconds FROM notes WHERE text LIKE ? ESCAPE '\\'"
-                    + " ORDER BY created DESC, id DESC",
+                "SELECT id,created,text,language,seconds,original_text FROM notes WHERE text LIKE ?"
+                    + " ESCAPE '\\' ORDER BY created DESC, id DESC",
                 new String[] {"%" + escaped + "%"})) {
       while (c.moveToNext())
-        out.add(new Note(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getInt(4)));
+        out.add(
+            new Note(
+                c.getLong(0),
+                c.getLong(1),
+                c.getString(2),
+                c.getString(3),
+                c.getInt(4),
+                c.getString(5)));
     }
     return out;
   }
