@@ -38,18 +38,18 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
             : Prefs.cloud(c) ? new CloudDictationEngine(c, this) : new DictationEngine(c, this);
     dismiss = close;
     setOrientation(VERTICAL);
-    setBackground(Ui.shape(c, Ui.CARD, 32));
+    setBackground(Ui.shape(c, Ui.surface(getContext()), 32));
     Ui.pad(this, 24, 12, 24);
     View handle = new View(c);
-    handle.setBackground(Ui.shape(c, Ui.LINE, 4));
+    handle.setBackground(Ui.shape(c, Ui.outline(getContext()), 4));
     LayoutParams hp = new LayoutParams(Ui.dp(c, 36), Ui.dp(c, 4));
     hp.gravity = Gravity.CENTER_HORIZONTAL;
     hp.bottomMargin = Ui.dp(c, 20);
     addView(handle, hp);
     LinearLayout top = Ui.row(c);
-    Ui.Icon mark = new Ui.Icon(c, "logo", Ui.LIME);
+    Ui.Icon mark = new Ui.Icon(c, "logo", Ui.primary(getContext()));
     top.addView(mark, new LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28)));
-    TextView brand = Ui.bold(c, "  Relay", 19, Ui.WHITE);
+    TextView brand = Ui.bold(c, "  Relay", 19, Ui.onSurface(getContext()));
     Ui.weighted(top, brand);
     TextView x =
         Ui.button(
@@ -63,10 +63,10 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
     top.addView(x);
     addView(top);
     Ui.gap(this, 24);
-    status = Ui.bold(c, "Ready", 28, Ui.WHITE);
+    status = Ui.bold(c, "Ready", 28, Ui.onSurface(getContext()));
     status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     addView(status);
-    hint = Ui.text(c, "Tap to start, or hold the mic to talk.", 14, Ui.MUTED);
+    hint = Ui.text(c, "Tap to start, or hold the mic to talk.", 14, Ui.muted(getContext()));
     addView(hint);
     Ui.gap(this, 12);
     wave = new Ui.Wave(c);
@@ -82,10 +82,10 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
                     ? Prefs.languageLabel(Prefs.language(c))
                     : Prefs.language(c).toUpperCase(java.util.Locale.ROOT)),
             11,
-            Ui.MUTED);
+            Ui.muted(getContext()));
     mode.setLetterSpacing(.08f);
     Ui.weighted(metadata, mode);
-    time = Ui.text(c, "00:00", 12, Ui.MUTED);
+    time = Ui.text(c, "00:00", 12, Ui.muted(getContext()));
     metadata.addView(time);
     addView(metadata);
     Ui.gap(this, 16);
@@ -96,7 +96,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
             c,
             Prefs.cloud(c) ? "Transcript appears after recording." : "Transcript appears here.",
             22,
-            Ui.MUTED);
+            Ui.muted(getContext()));
     transcript.setTextIsSelectable(true);
     Ui.pad(transcript, 0, 6, 12);
     scroll.addView(transcript);
@@ -201,7 +201,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
         Prefs.cloud(getContext())
             ? "Transcript appears after recording."
             : "Transcript appears here.");
-    transcript.setTextColor(Ui.MUTED);
+    transcript.setTextColor(Ui.muted(getContext()));
     started = SystemClock.elapsedRealtime();
     engine.start(pauseToSave);
     if (engine.active()) {
@@ -229,7 +229,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
   @Override
   public void text(String text) {
     transcript.setText(text);
-    transcript.setTextColor(Ui.WHITE);
+    transcript.setTextColor(Ui.onSurface(getContext()));
   }
 
   @Override
@@ -248,7 +248,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
             ? "Saved locally. Review the last few words."
             : "Saved locally" + (Prefs.autoCopy(getContext()) ? " and copied." : "."));
     transcript.setText(text);
-    transcript.setTextColor(Ui.WHITE);
+    transcript.setTextColor(Ui.onSurface(getContext()));
     actions.setVisibility(VISIBLE);
     discard.setText("Close");
     done.setEnabled(true);

@@ -10,13 +10,52 @@ import android.view.animation.PathInterpolator;
 import android.widget.*;
 
 final class Ui {
-  static final int BG = 0xff101412,
-      CARD = 0xff1c221e,
-      SOFT = 0xff273029,
-      LIME = 0xffd6f58b,
-      WHITE = 0xfff1f3ec,
-      MUTED = 0xffa2aca2,
-      LINE = 0xff333e35;
+  // Resolve against the caller's current configuration; never cache a process-wide palette.
+  static boolean isDark(Context c) {
+    return (c.getResources().getConfiguration().uiMode
+            & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+  }
+
+  private static int tone(Context c, int light, int dark) {
+    return c.getColor(isDark(c) ? dark : light);
+  }
+
+  static int background(Context c) {
+    return tone(c, android.R.color.system_neutral1_10, android.R.color.system_neutral1_900);
+  }
+
+  static int surface(Context c) {
+    return tone(c, android.R.color.system_neutral1_50, android.R.color.system_neutral1_800);
+  }
+
+  static int surfaceVariant(Context c) {
+    return tone(c, android.R.color.system_neutral1_100, android.R.color.system_neutral1_700);
+  }
+
+  static int primary(Context c) {
+    return tone(c, android.R.color.system_accent1_600, android.R.color.system_accent1_200);
+  }
+
+  static int onPrimary(Context c) {
+    return tone(c, android.R.color.system_accent1_0, android.R.color.system_accent1_800);
+  }
+
+  static int onSurface(Context c) {
+    return tone(c, android.R.color.system_neutral1_900, android.R.color.system_neutral1_50);
+  }
+
+  static int muted(Context c) {
+    return tone(c, android.R.color.system_neutral2_700, android.R.color.system_neutral2_200);
+  }
+
+  static int outline(Context c) {
+    return c.getColor(android.R.color.system_neutral2_500);
+  }
+
+  static GradientDrawable pill(Context c, int color) {
+    return shape(c, color, 999);
+  }
 
   static int dp(Context c, float v) {
     return (int) (v * c.getResources().getDisplayMetrics().density + .5f);
@@ -76,13 +115,15 @@ final class Ui {
   }
 
   static TextView button(Context c, String label, boolean primary, Runnable action) {
-    TextView t = bold(c, label, 15, primary ? BG : WHITE);
+    TextView t = bold(c, label, 15, primary ? onPrimary(c) : onSurface(c));
     t.setGravity(Gravity.CENTER);
     t.setMinHeight(dp(c, 52));
     pad(t, 20, 12, 12);
     t.setBackground(
         new RippleDrawable(
-            ColorStateList.valueOf(0x33ffffff), shape(c, primary ? LIME : SOFT, 18), null));
+            ColorStateList.valueOf((onSurface(c) & 0x00ffffff) | 0x33000000),
+            pill(c, primary ? primary(c) : surfaceVariant(c)),
+            null));
     t.setOnClickListener(
         v -> {
           v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -254,17 +295,13 @@ final class Ui {
     protected void onDraw(Canvas c) {
       float density = getResources().getDisplayMetrics().density;
       float step = Math.min(10 * density, getWidth() / 29f), width = 3 * density;
-      paint.setColor(LIME);
+      if (!listening) return;
+      paint.setColor(primary(getContext()));
       for (int i = 0; i < 27; i++) {
         float envelope = (float) Math.sin((i + 1) * Math.PI / 28);
         float h =
-            listening
-                ? (8
-                        + envelope
-                            * (14 + level * 58)
-                            * (.55f + .45f * (float) Math.sin(phase + i * .65f)))
-                    * density
-                : (5 + envelope * 38 * (.55f + .45f * (float) Math.cos(i * .8))) * density;
+            (8 + envelope * (14 + level * 58) * (.55f + .45f * (float) Math.sin(phase + i * .65f)))
+                * density;
         h = Math.min(h, getHeight() * .85f);
         float x = getWidth() / 2f + (i - 13) * step;
         c.drawRoundRect(
