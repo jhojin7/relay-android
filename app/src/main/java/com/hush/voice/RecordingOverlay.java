@@ -137,11 +137,14 @@ final class RecordingOverlay implements DictationEngine.Listener {
 
   @Override
   public void error(String message) {
+    error(message, DictationEngine.Failure.GENERAL);
+  }
+
+  @Override
+  public void error(String message, DictationEngine.Failure failure) {
     if (!closed && !terminal)
-      finishBriefly(
-          message.contains("Audio") || message.contains("audio")
-              ? "Transcription failed · Audio kept"
-              : message);
+      finishBriefly(failure == DictationEngine.Failure.TRANSCRIPTION_AUDIO_KEPT
+          ? "Transcription failed · Audio kept" : message);
   }
 
   private void finishBriefly(String message) {
@@ -155,6 +158,10 @@ final class RecordingOverlay implements DictationEngine.Listener {
           if (invocation == generation) close();
         },
         1600);
+  }
+
+  void stop() {
+    if (!closed && !terminal) engine.stop();
   }
 
   boolean finished() {
