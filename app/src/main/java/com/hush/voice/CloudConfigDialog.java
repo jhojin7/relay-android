@@ -16,7 +16,7 @@ final class CloudConfigDialog {
             "Audio is uploaded after recording stops. Transcripts are saved locally. Use a"
                 + " transcription model supported by this provider.",
             14,
-            Ui.MUTED));
+            Ui.muted(activity)));
     Ui.gap(fields, 18);
     EditText endpoint =
         field(
@@ -59,7 +59,7 @@ final class CloudConfigDialog {
             "Keys are encrypted using Android Keystore. A saved key is used only for its exact"
                 + " endpoint.",
             12,
-            Ui.MUTED));
+            Ui.muted(activity)));
     Ui.gap(fields, 12);
     fields.addView(
         Ui.button(
@@ -124,11 +124,11 @@ final class CloudConfigDialog {
 
   private static EditText field(
       Activity a, LinearLayout parent, String label, String initial, boolean secret) {
-    parent.addView(Ui.bold(a, label, 14, Ui.WHITE));
+    parent.addView(Ui.bold(a, label, 14, Ui.onSurface(a)));
     EditText input = new EditText(a);
     input.setTextSize(15);
-    input.setTextColor(Ui.WHITE);
-    input.setHintTextColor(Ui.MUTED);
+    input.setTextColor(Ui.onSurface(a));
+    input.setHintTextColor(Ui.muted(a));
     input.setSingleLine(true);
     input.setContentDescription(label);
     input.setInputType(

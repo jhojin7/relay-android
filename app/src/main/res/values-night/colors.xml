@@ -1,0 +1,5 @@
+<resources>
+    <color name="relay_background">@android:color/system_neutral1_900</color>
+    <color name="relay_primary">@android:color/system_accent1_200</color>
+    <color name="icon_background">@android:color/system_neutral1_900</color>
+</resources>

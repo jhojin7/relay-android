@@ -59,8 +59,8 @@ public final class MainActivity extends Activity {
       registerReceiver(updates, changes, Context.RECEIVER_NOT_EXPORTED);
     else registerUpdatesLegacy(changes);
     updatesRegistered = true;
-    getWindow().setStatusBarColor(Ui.BG);
-    getWindow().setNavigationBarColor(Ui.BG);
+    getWindow().setStatusBarColor(Ui.background(this));
+    getWindow().setNavigationBarColor(Ui.background(this));
     getWindow().setDecorFitsSystemWindows(false);
     store = new NoteStore(this);
     if (state != null) {
@@ -101,7 +101,7 @@ public final class MainActivity extends Activity {
   private void render() {
     closeHomePanel();
     root = Ui.column(this);
-    root.setBackgroundColor(Ui.BG);
+    root.setBackgroundColor(Ui.background(this));
     root.setOnApplyWindowInsetsListener(
         (v, i) -> {
           android.graphics.Insets bars =
@@ -113,15 +113,15 @@ public final class MainActivity extends Activity {
     root.requestApplyInsets();
     LinearLayout header = Ui.row(this);
     Ui.pad(header, 24, 18, 10);
-    Ui.Icon logo = new Ui.Icon(this, "logo", Ui.LIME);
+    Ui.Icon logo = new Ui.Icon(this, "logo", Ui.primary(this));
     header.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30)));
-    TextView brand = Ui.bold(this, " Relay", 25, Ui.WHITE);
+    TextView brand = Ui.bold(this, " Relay", 25, Ui.onSurface(this));
     brand.setLetterSpacing(-.03f);
     Ui.weighted(header, brand);
-    TextView local = Ui.text(this, Prefs.providerName(this), 10, Ui.LIME);
+    TextView local = Ui.text(this, Prefs.providerName(this), 10, Ui.primary(this));
     local.setLetterSpacing(.08f);
     Ui.pad(local, 10, 8, 8);
-    local.setBackground(Ui.shape(this, Ui.CARD, 12));
+    local.setBackground(Ui.shape(this, Ui.surface(this), 12));
     header.addView(local);
     root.addView(header);
     ScrollView scroller = new ScrollView(this);
@@ -142,13 +142,13 @@ public final class MainActivity extends Activity {
       mic.setBackground(
           new android.graphics.drawable.RippleDrawable(
               android.content.res.ColorStateList.valueOf(0x33000000),
-              Ui.shape(this, Ui.LIME, 18),
+              Ui.pill(this, Ui.primary(this)),
               null));
       Ui.pad(mic, 20, 16, 16);
       mic.addView(
-          new Ui.Icon(this, "mic", Ui.BG),
+          new Ui.Icon(this, "mic", Ui.onPrimary(this)),
           new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
-      homeRecordLabel = Ui.bold(this, "  Hold to dictate", 17, Ui.BG);
+      homeRecordLabel = Ui.bold(this, "  Hold to dictate", 17, Ui.onPrimary(this));
       mic.addView(homeRecordLabel);
       homeRecordButton = mic;
       mic.setContentDescription(
@@ -194,7 +194,7 @@ public final class MainActivity extends Activity {
             return false;
           });
       foot.addView(mic);
-      TextView help = Ui.text(this, "Hold to record · release to save", 12, Ui.MUTED);
+      TextView help = Ui.text(this, "Hold to record · release to save", 12, Ui.muted(this));
       help.setGravity(Gravity.CENTER);
       Ui.gap(foot, 6);
       foot.addView(help);
@@ -209,11 +209,11 @@ public final class MainActivity extends Activity {
       LinearLayout tab = Ui.column(this);
       tab.setGravity(Gravity.CENTER);
       Ui.pad(tab, 4, 8, 8);
-      if (page == i) tab.setBackground(Ui.shape(this, Ui.CARD, 18));
+      if (page == i) tab.setBackground(Ui.shape(this, Ui.surface(this), 18));
       tab.addView(
-          new Ui.Icon(this, icons[i], page == i ? Ui.LIME : Ui.MUTED),
+          new Ui.Icon(this, icons[i], page == i ? Ui.primary(this) : Ui.muted(this)),
           new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
-      TextView label = Ui.text(this, labels[i], 11, page == i ? Ui.LIME : Ui.MUTED);
+      TextView label = Ui.text(this, labels[i], 11, page == i ? Ui.primary(this) : Ui.muted(this));
       label.setGravity(Gravity.CENTER);
       tab.addView(label);
       tab.setContentDescription(labels[i] + (page == i ? ", selected" : ""));
@@ -229,7 +229,7 @@ public final class MainActivity extends Activity {
   }
 
   private TextView eyebrow(String value) {
-    TextView t = Ui.text(this, value, 11, Ui.MUTED);
+    TextView t = Ui.text(this, value, 11, Ui.muted(this));
     t.setLetterSpacing(.13f);
     return t;
   }
@@ -237,38 +237,38 @@ public final class MainActivity extends Activity {
   private LinearLayout card() {
     LinearLayout c = Ui.column(this);
     Ui.pad(c, 20, 20, 20);
-    c.setBackground(Ui.shape(this, Ui.CARD, 24));
+    c.setBackground(Ui.shape(this, Ui.surface(this), 24));
     return c;
   }
 
   private void title(String title, String subtitle) {
-    body.addView(Ui.bold(this, title, 34, Ui.WHITE));
+    body.addView(Ui.bold(this, title, 34, Ui.onSurface(this)));
     Ui.gap(body, 8);
-    body.addView(Ui.text(this, subtitle, 15, Ui.MUTED));
+    body.addView(Ui.text(this, subtitle, 15, Ui.muted(this)));
     Ui.gap(body, 26);
   }
 
   private void home() {
-    body.addView(Ui.text(this, Prefs.description(this), 14, Ui.MUTED));
+    body.addView(Ui.text(this, Prefs.description(this), 14, Ui.muted(this)));
     Ui.gap(body, 18);
     pendingRecordings();
     LinearLayout heading = Ui.row(this);
-    Ui.weighted(heading, Ui.bold(this, "Transcripts", 21, Ui.WHITE));
+    Ui.weighted(heading, Ui.bold(this, "Transcripts", 21, Ui.onSurface(this)));
     TextView export = Ui.button(this, "Export", false, () -> exportAll());
     heading.addView(export);
     body.addView(heading);
     Ui.gap(body, 12);
     LinearLayout searchRow = Ui.row(this);
-    searchRow.setBackground(Ui.shape(this, Ui.CARD, 16));
+    searchRow.setBackground(Ui.shape(this, Ui.surface(this), 16));
     Ui.pad(searchRow, 14, 0, 0);
     searchRow.addView(
-        new Ui.Icon(this, "search", Ui.MUTED),
+        new Ui.Icon(this, "search", Ui.muted(this)),
         new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
     EditText input = new EditText(this);
     input.setSingleLine(true);
-    input.setTextColor(Ui.WHITE);
+    input.setTextColor(Ui.onSurface(this));
     input.setTextSize(14);
-    input.setHintTextColor(Ui.MUTED);
+    input.setHintTextColor(Ui.muted(this));
     input.setHint("Search transcripts");
     input.setContentDescription("Search local transcripts");
     input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
@@ -301,7 +301,7 @@ public final class MainActivity extends Activity {
       empty.setGravity(Gravity.CENTER);
       Ui.pad(empty, 18, 28, 28);
       empty.addView(
-          new Ui.Icon(this, "notes", Ui.MUTED),
+          new Ui.Icon(this, "notes", Ui.muted(this)),
           new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)));
       Ui.gap(empty, 10);
       empty.addView(
@@ -309,7 +309,7 @@ public final class MainActivity extends Activity {
               this,
               search.trim().isEmpty() ? "No transcripts yet" : "No matching notes",
               17,
-              Ui.WHITE));
+              Ui.onSurface(this)));
       Ui.gap(empty, 6);
       TextView info =
           Ui.text(
@@ -318,7 +318,7 @@ public final class MainActivity extends Activity {
                   ? "Hold the record button to start."
                   : "Try a different word.",
               13,
-              Ui.MUTED);
+              Ui.muted(this));
       info.setGravity(Gravity.CENTER);
       empty.addView(info);
       notesContainer.addView(empty);
@@ -331,17 +331,24 @@ public final class MainActivity extends Activity {
       Ui.pad(tile, 18, 16, 16);
       TextView metadata =
           Ui.text(
-              this, format.format(new Date(n.created)) + "  /  " + n.seconds + "s", 11, Ui.MUTED);
+              this,
+              format.format(new Date(n.created)) + "  /  " + n.seconds + "s",
+              11,
+              Ui.muted(this));
       tile.addView(metadata);
       Ui.gap(tile, 8);
-      TextView t = Ui.text(this, n.text, 17, Ui.WHITE);
+      TextView t = Ui.text(this, n.text, 17, Ui.onSurface(this));
       t.setMaxLines(3);
       t.setEllipsize(TextUtils.TruncateAt.END);
       tile.addView(t);
       Ui.gap(tile, 10);
       int count = n.text.trim().split("\\s+").length;
       tile.addView(
-          Ui.text(this, count + " words  ·  " + Prefs.languageLabel(n.language), 10, Ui.MUTED));
+          Ui.text(
+              this,
+              count + " words  ·  " + Prefs.languageLabel(n.language),
+              10,
+              Ui.muted(this)));
       tile.setOnClickListener(v -> note(n));
       tile.setFocusable(true);
       tile.setContentDescription("Open note: " + n.text);
@@ -389,18 +396,18 @@ public final class MainActivity extends Activity {
             "Power-button long-press starts recording; a pause or Done stops it. The home-screen"
                 + " button records while held and stops on release.",
             14,
-            Ui.MUTED));
+            Ui.muted(this)));
   }
 
   private void step(String num, String title, String detail, String button, Runnable action) {
     LinearLayout c = Ui.column(this);
     LinearLayout r = Ui.row(this);
-    TextView number = Ui.bold(this, num, 14, Ui.LIME);
+    TextView number = Ui.bold(this, num, 14, Ui.primary(this));
     r.addView(number, new LinearLayout.LayoutParams(Ui.dp(this, 40), -2));
-    Ui.weighted(r, Ui.bold(this, title, 19, Ui.WHITE));
+    Ui.weighted(r, Ui.bold(this, title, 19, Ui.onSurface(this)));
     c.addView(r);
     Ui.gap(c, 8);
-    c.addView(Ui.text(this, detail, 14, Ui.MUTED));
+    c.addView(Ui.text(this, detail, 14, Ui.muted(this)));
     Ui.gap(c, 12);
     c.addView(Ui.button(this, button, false, action));
     body.addView(c);
@@ -422,9 +429,9 @@ public final class MainActivity extends Activity {
   private void settings() {
     title("Settings", "");
     LinearLayout dict = card();
-    dict.addView(Ui.bold(this, "Transcription", 19, Ui.WHITE));
+    dict.addView(Ui.bold(this, "Transcription", 19, Ui.onSurface(this)));
     Ui.gap(dict, 12);
-    dict.addView(Ui.text(this, Prefs.description(this), 15, Ui.WHITE));
+    dict.addView(Ui.text(this, Prefs.description(this), 15, Ui.onSurface(this)));
     Ui.gap(dict, 8);
     dict.addView(
         Ui.text(
@@ -436,7 +443,7 @@ public final class MainActivity extends Activity {
                     ? "Uses Android's on-device speech engine."
                     : "Uses the Android speech service; it may process audio online.",
             13,
-            Ui.MUTED));
+            Ui.muted(this)));
     Ui.gap(dict, 12);
     dict.addView(Ui.button(this, "Change provider", false, this::chooseProvider));
     if (Prefs.cloud(this)) {
@@ -451,7 +458,7 @@ public final class MainActivity extends Activity {
       dict.addView(Ui.button(this, "Check connection", false, this::checkConnection));
     }
     Ui.gap(dict, 20);
-    dict.addView(Ui.bold(this, "Language", 16, Ui.WHITE));
+    dict.addView(Ui.bold(this, "Language", 16, Ui.onSurface(this)));
     Ui.gap(dict, 6);
     dict.addView(
         Ui.text(
@@ -460,7 +467,7 @@ public final class MainActivity extends Activity {
                 ? "Mixed Korean/English (cloud) / device language (Android)"
                 : Locale.forLanguageTag(Prefs.language(this)).getDisplayName(),
             14,
-            Ui.MUTED));
+            Ui.muted(this)));
     Ui.gap(dict, 10);
     dict.addView(Ui.button(this, "Change language", false, this::language));
     if (Prefs.offline(this)) {
@@ -473,33 +480,37 @@ public final class MainActivity extends Activity {
     Switch copy = new Switch(this);
     copy.setText("Copy transcript after saving");
     copy.setTextSize(15);
-    copy.setTextColor(Ui.WHITE);
+    copy.setTextColor(Ui.onSurface(this));
     copy.setChecked(Prefs.autoCopy(this));
     copy.setMinHeight(Ui.dp(this, 48));
     copy.setThumbTintList(
         new android.content.res.ColorStateList(
             new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
-            new int[] {Ui.LIME, Ui.MUTED}));
+            new int[] {Ui.primary(this), Ui.muted(this)}));
     copy.setOnCheckedChangeListener((b, v) -> Prefs.get(this).edit().putBoolean("copy", v).apply());
     after.addView(copy);
     body.addView(after);
     Ui.gap(body, 20);
     LinearLayout assistant = card();
-    assistant.addView(Ui.bold(this, "Default assistant", 17, Ui.WHITE));
+    assistant.addView(Ui.bold(this, "Default assistant", 17, Ui.onSurface(this)));
     Ui.gap(assistant, 6);
     assistant.addView(
-        Ui.text(this, isAssistant() ? "Relay is selected" : "Relay is not selected", 14, Ui.MUTED));
+        Ui.text(
+            this,
+            isAssistant() ? "Relay is selected" : "Relay is not selected",
+            14,
+            Ui.muted(this)));
     Ui.gap(assistant, 12);
     assistant.addView(
         Ui.button(this, "Open Android assistant settings", false, this::chooseAssistant));
     body.addView(assistant);
     Ui.gap(body, 20);
     LinearLayout evaluation = card();
-    evaluation.addView(Ui.bold(this, "Evaluation data", 17, Ui.WHITE));
+    evaluation.addView(Ui.bold(this, "Evaluation data", 17, Ui.onSurface(this)));
     Switch keep = new Switch(this);
     keep.setText("Keep recordings for evaluation");
     keep.setTextSize(15);
-    keep.setTextColor(Ui.WHITE);
+    keep.setTextColor(Ui.onSurface(this));
     keep.setMinHeight(Ui.dp(this, 48));
     keep.setChecked(Prefs.keepRecordings(this));
     keep.setOnCheckedChangeListener(
@@ -514,14 +525,15 @@ public final class MainActivity extends Activity {
                 + " saved data. Delete a transcript to delete its saved audio too. Export before"
                 + " uninstalling.",
             13,
-            Ui.MUTED));
+            Ui.muted(this)));
     Ui.gap(evaluation, 10);
-    evaluation.addView(Ui.text(this, "Saved recordings: " + store.evaluationCount(), 14, Ui.MUTED));
+    evaluation.addView(
+        Ui.text(this, "Saved recordings: " + store.evaluationCount(), 14, Ui.muted(this)));
     evaluation.addView(Ui.button(this, "Export evaluation ZIP", false, this::exportEvaluation));
     body.addView(evaluation);
     Ui.gap(body, 20);
     LinearLayout storage = card();
-    storage.addView(Ui.bold(this, "Storage", 17, Ui.WHITE));
+    storage.addView(Ui.bold(this, "Storage", 17, Ui.onSurface(this)));
     Ui.gap(storage, 8);
     storage.addView(
         Ui.text(
@@ -532,12 +544,12 @@ public final class MainActivity extends Activity {
                 + " keys are encrypted with Android Keystore.\n\n"
                 + "Export before uninstalling to keep your transcripts.",
             13,
-            Ui.MUTED));
+            Ui.muted(this)));
     Ui.gap(storage, 12);
     storage.addView(Ui.button(this, "Export transcripts", false, this::exportAll));
     body.addView(storage);
     Ui.gap(body, 20);
-    body.addView(Ui.text(this, "Relay 1.1.0", 12, Ui.MUTED));
+    body.addView(Ui.text(this, "Relay 1.1.0", 12, Ui.muted(this)));
   }
 
   private void chooseProvider() {
@@ -593,7 +605,7 @@ public final class MainActivity extends Activity {
   private void pendingRecordings() {
     List<NoteStore.Pending> pending = store.pending();
     if (pending.isEmpty()) return;
-    body.addView(Ui.bold(this, "Pending recordings", 19, Ui.WHITE));
+    body.addView(Ui.bold(this, "Pending recordings", 19, Ui.onSurface(this)));
     Ui.gap(body, 10);
     for (NoteStore.Pending p : pending) {
       LinearLayout item = card();
@@ -605,9 +617,9 @@ public final class MainActivity extends Activity {
                   + p.seconds
                   + "s",
               14,
-              Ui.WHITE));
+              Ui.onSurface(this)));
       Ui.gap(item, 4);
-      item.addView(Ui.text(this, p.model, 12, Ui.MUTED));
+      item.addView(Ui.text(this, p.model, 12, Ui.muted(this)));
       Ui.gap(item, 10);
       LinearLayout actions = Ui.row(this);
       TextView retry = Ui.button(this, "Retry with current model", false, () -> retry(p));
@@ -876,7 +888,7 @@ public final class MainActivity extends Activity {
     Ui.pad(content, 24, 8, 8);
     EditText edit = new EditText(this);
     edit.setText(n.text);
-    edit.setTextColor(Ui.WHITE);
+    edit.setTextColor(Ui.onSurface(this));
     edit.setTextSize(19);
     edit.setGravity(Gravity.TOP);
     edit.setMinLines(5);

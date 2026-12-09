@@ -133,6 +133,52 @@ public final class HushTests {
     main(() -> engine.close());
   }
 
+  public void testDynamicPaletteFollowsContextAndKeepsReadableText() {
+    for (int mode :
+        new int[] {
+          android.content.res.Configuration.UI_MODE_NIGHT_NO,
+          android.content.res.Configuration.UI_MODE_NIGHT_YES,
+          android.content.res.Configuration.UI_MODE_NIGHT_NO
+        }) {
+      android.content.res.Configuration config =
+          new android.content.res.Configuration(context.getResources().getConfiguration());
+      config.uiMode =
+          (config.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK) | mode;
+      Context themed = context.createConfigurationContext(config);
+      boolean dark = mode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+      assertEquals(dark, Ui.isDark(themed));
+      assertEquals(
+          themed.getColor(
+              dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600),
+          Ui.primary(themed));
+      assertEquals(themed.getColor(com.hush.voice.R.color.relay_background), Ui.background(themed));
+      assertEquals(themed.getColor(com.hush.voice.R.color.relay_primary), Ui.primary(themed));
+      assertContrast(Ui.onPrimary(themed), Ui.primary(themed));
+      for (int surface :
+          new int[] {Ui.background(themed), Ui.surface(themed), Ui.surfaceVariant(themed)}) {
+        assertContrast(Ui.onSurface(themed), surface);
+        assertContrast(Ui.muted(themed), surface);
+      }
+    }
+  }
+
+  private static void assertContrast(int foreground, int background) {
+    double a = luminance(foreground), b = luminance(background);
+    assertTrue((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5);
+  }
+
+  private static double luminance(int color) {
+    double result = 0;
+    double[] weights = {.2126, .7152, .0722};
+    for (int i = 0; i < 3; i++) {
+      double channel = ((color >> (16 - i * 8)) & 255) / 255.0;
+      result +=
+          weights[i]
+              * (channel <= .04045 ? channel / 12.92 : Math.pow((channel + .055) / 1.055, 2.4));
+    }
+    return result;
+  }
+
   public void testWaitForFinalResultBeforeSaving() {
     main(
         () -> {
