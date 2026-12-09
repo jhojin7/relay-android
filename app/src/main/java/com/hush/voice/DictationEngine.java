@@ -22,6 +22,7 @@ final class DictationEngine implements RecognitionListener, DictationController 
     default void ready(TranscriptDraft draft, boolean provisional) {
       long id = draft.resolveImmediately();
       if (id > 0) saved(draft.receivedText, id, provisional);
+      else error("Recording is no longer pending.");
     }
 
     void error(String message);

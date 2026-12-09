@@ -350,6 +350,16 @@ public final class HushTests {
     }
   }
 
+  public void testAlreadyResolvedDraftReportsError() {
+    try (NoteStore s = new NoteStore(context)) {
+      TranscriptDraft draft = s.prepareDraft("Words", "en-US", 1);
+      draft.discard();
+      capture.ready(draft, false);
+      assertEquals(0, capture.saved);
+      assertEquals("Recording is no longer pending.", capture.error);
+    }
+  }
+
   public void testResolvedDraftSavesReceivedAndFinalTextOnce() {
     try (NoteStore s = new NoteStore(context)) {
       TranscriptDraft draft = s.prepareDraft("Received words", "en-US", 4);
