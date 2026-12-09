@@ -727,6 +727,7 @@ public final class MainActivity extends Activity {
     updateFailedSummary(summary, summaryLabel);
     summary.setOnClickListener(
         v -> {
+          v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
           failedExpanded = !failedExpanded;
           details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
           updateFailedSummary(summary, summaryLabel);
