@@ -153,11 +153,13 @@ public final class RelayAccessibilityService extends AccessibilityService {
           top = top < 0 ? bounds.top : Math.min(top, bounds.top);
         }
       }
+      if (android.os.Build.VERSION.SDK_INT < 33) window.recycle();
     }
     AccessibilityNodeInfo focused = focusedInput();
     boolean own = focused != null && focused.getPackageName() != null
         && ownPackage.test(focused.getPackageName());
     State next = new State(visible, top, eligible(focused), own);
+    recycle(focused);
     if (!next.equals(state)) {
       state = next;
       notifyListeners();
@@ -166,6 +168,10 @@ public final class RelayAccessibilityService extends AccessibilityService {
 
   private AccessibilityNodeInfo focusedInput() {
     return findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+  }
+
+  private static void recycle(AccessibilityNodeInfo node) {
+    if (node != null && android.os.Build.VERSION.SDK_INT < 33) node.recycle();
   }
 
   private boolean eligible(AccessibilityNodeInfo node) {
@@ -190,7 +196,11 @@ public final class RelayAccessibilityService extends AccessibilityService {
   public Field captureTarget() {
     if (instance != this) return null;
     AccessibilityNodeInfo node = focusedInput();
-    return eligible(node) ? new Field(node) : null;
+    try {
+      return eligible(node) ? new Field(node) : null;
+    } finally {
+      recycle(node);
+    }
   }
 
   /** Valid only for this connected service lifetime; remove owned views on disconnect. */
