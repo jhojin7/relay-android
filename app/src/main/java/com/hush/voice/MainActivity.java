@@ -68,6 +68,11 @@ public final class MainActivity extends Activity {
     if (Build.VERSION.SDK_INT >= 33)
       registerReceiver(updates, changes, Context.RECEIVER_NOT_EXPORTED);
     else registerUpdatesLegacy(changes);
+    IntentFilter dates = new IntentFilter(Intent.ACTION_DATE_CHANGED);
+    dates.addAction(Intent.ACTION_TIME_CHANGED);
+    dates.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+    if (Build.VERSION.SDK_INT >= 33) registerReceiver(updates, dates, Context.RECEIVER_NOT_EXPORTED);
+    else registerReceiver(updates, dates);
     updatesRegistered = true;
     getWindow().setStatusBarColor(Ui.background(this));
     getWindow().setNavigationBarColor(Ui.background(this));
