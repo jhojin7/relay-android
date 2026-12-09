@@ -246,7 +246,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
     hint.setText(
         provisional
             ? "Saved locally. Review the last few words."
-            : "Saved locally" + (Prefs.autoCopy(getContext()) ? " and copied." : "."));
+            : "Saved locally.");
     transcript.setText(text);
     transcript.setTextColor(Ui.onSurface(getContext()));
     actions.setVisibility(VISIBLE);

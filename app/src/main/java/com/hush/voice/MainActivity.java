@@ -62,6 +62,7 @@ public final class MainActivity extends Activity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    Prefs.clearLegacyAutoCopy(this);
     IntentFilter changes = new IntentFilter("com.hush.voice.NOTES_CHANGED");
     if (Build.VERSION.SDK_INT >= 33)
       registerReceiver(updates, changes, Context.RECEIVER_NOT_EXPORTED);

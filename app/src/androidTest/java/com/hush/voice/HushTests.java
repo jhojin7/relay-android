@@ -201,6 +201,20 @@ public final class HushTests {
     }
   }
 
+  public void testLegacyAutoCopyNeverCopiesResolvedDictation() {
+    Prefs.get(context).edit().putBoolean("copy", true).commit();
+    main(() -> {
+      Prefs.copy(context, "Existing clipboard");
+      engine.start(false);
+      fake.result("New dictation");
+      ClipboardManager clipboard = context.getSystemService(ClipboardManager.class);
+      assertEquals("Existing clipboard", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+      assertEquals(1, capture.saved);
+      Prefs.clearLegacyAutoCopy(context);
+      assertFalse(Prefs.get(context).contains("copy"));
+    });
+  }
+
   public void testMultipleSpeechSegments() {
     main(
         () -> {
