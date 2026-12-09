@@ -152,6 +152,9 @@ public final class RecordingTests {
                   .toString());
         });
     screenshot("pill-copied-synthetic");
+    shell("input keyevent 219");
+    await(() -> RecordingService.current != null && RecordingService.current != first);
+    i.runOnMainSync(() -> RecordingService.current.discard());
     await(() -> RecordingService.current == null);
   }
 

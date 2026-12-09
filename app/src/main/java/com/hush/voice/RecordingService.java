@@ -18,6 +18,7 @@ public final class RecordingService extends Service {
   static RecordingOverlay current;
   private RecordingOverlay overlay;
   private long generation;
+  private int latestStartId;
 
   static boolean ready(Context context) {
     return RelayAccessibilityService.connected() != null
@@ -48,6 +49,7 @@ public final class RecordingService extends Service {
 
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
+    latestStartId = startId;
     NotificationManager notifications = getSystemService(NotificationManager.class);
     notifications.createNotificationChannel(
         new NotificationChannel("capture", "Recording", NotificationManager.IMPORTANCE_LOW));
@@ -59,10 +61,15 @@ public final class RecordingService extends Service {
             .build();
     try {
       startForeground(10, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-      if (overlay != null) return START_NOT_STICKY;
+      if (overlay != null) {
+        if (!overlay.finished()) return START_NOT_STICKY;
+        generation++;
+        overlay.close();
+        overlay = null;
+      }
       if (!ready(this)) {
         setup(this);
-        stopSelf();
+        stopSelfResult(latestStartId);
         return START_NOT_STICKY;
       }
       RelayAccessibilityService accessibility = RelayAccessibilityService.connected();
@@ -76,7 +83,8 @@ public final class RecordingService extends Service {
               () -> {
                 if (generation == invocation) {
                   overlay = null;
-                  stopSelf();
+                  current = null;
+                  stopSelfResult(latestStartId);
                 }
               });
       current = overlay;
@@ -84,7 +92,7 @@ public final class RecordingService extends Service {
     } catch (RuntimeException unavailable) {
       if (overlay != null) overlay.close();
       setup(this);
-      stopSelf();
+      stopSelfResult(latestStartId);
     }
     return START_NOT_STICKY;
   }
