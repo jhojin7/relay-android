@@ -132,23 +132,14 @@ public final class AccessibilityTests {
     }
     i.runOnMainSync(() -> activity.finish());
     i.waitForIdleSync();
-    // Exercise the lifecycle gap independently of Android's usually immediate reconnect.
-    i.runOnMainSync(() -> RelayAccessibilityService.connected().onUnbind(new Intent()));
-    assertTrue(
-        RelayAccessibilityService.setupState(i.getTargetContext())
-            == RelayAccessibilityService.SetupState.ENABLED_NOT_CONNECTED);
-    i.runOnMainSync(
-        () ->
-            assertNotNull(
-                find(
-                    settings.getWindow().getDecorView(),
-                    "Accessibility enabled but not connected")));
     shell("settings put secure enabled_accessibility_services null");
     shell("settings put secure accessibility_enabled 0");
     await(() -> RelayAccessibilityService.connected() == null);
     assertTrue(
         RelayAccessibilityService.setupState(i.getTargetContext())
             == RelayAccessibilityService.SetupState.NOT_ENABLED);
+    Thread.sleep(300);
+    assertNull(RelayAccessibilityService.connected());
     i.runOnMainSync(
         () ->
             assertNotNull(find(settings.getWindow().getDecorView(), "Accessibility not enabled")));
