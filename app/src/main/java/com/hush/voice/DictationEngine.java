@@ -33,6 +33,8 @@ final class DictationEngine implements RecognitionListener, DictationController 
       } else error("Recording is no longer pending.");
     }
 
+    default void interrupted() {}
+
     void error(String message);
   }
 
@@ -210,6 +212,11 @@ final class DictationEngine implements RecognitionListener, DictationController 
     cleanup();
     store.discardDraft();
     listener.state("Ready", false);
+  }
+
+  public void relinquish() {
+    listener.interrupted();
+    close();
   }
 
   public void close() {

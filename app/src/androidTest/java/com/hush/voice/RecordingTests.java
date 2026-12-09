@@ -238,6 +238,21 @@ public final class RecordingTests {
     }
   }
 
+  public void testOwnershipHandoffClosesPill() throws Exception {
+    invoke();
+    DictationEngine[] next = new DictationEngine[1];
+    i.runOnMainSync(() -> {
+      speech.partial("Synthetic handoff words");
+      next[0] = new DictationEngine(context, new HushTests.Capture(), new HushTests.Fake());
+      next[0].start(false);
+    });
+    await(() -> RecordingService.current == null);
+    i.runOnMainSync(() -> next[0].close());
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").size() == 1);
+    }
+  }
+
   public void testDisconnectedAccessibilityOpensSetup() throws Exception {
     shell("settings put secure enabled_accessibility_services null");
     shell("settings put secure accessibility_enabled 0");

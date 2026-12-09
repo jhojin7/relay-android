@@ -161,6 +161,11 @@ final class RecordingOverlay implements DictationEngine.Listener {
     return terminal || closed;
   }
 
+  @Override
+  public void interrupted() {
+    close();
+  }
+
   void discard() {
     if (closed || terminal) return;
     engine.cancel();

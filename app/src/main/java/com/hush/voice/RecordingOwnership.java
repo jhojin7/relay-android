@@ -13,7 +13,7 @@ final class RecordingOwnership {
 
   static void claim(DictationController next) {
     DictationController previous = owner.get();
-    if (previous != null && previous != next) previous.close();
+    if (previous != null && previous != next) previous.relinquish();
     owner = new WeakReference<>(next);
   }
 

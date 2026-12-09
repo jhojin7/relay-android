@@ -323,6 +323,12 @@ final class CloudDictationEngine implements DictationController {
   }
 
   @Override
+  public void relinquish() {
+    if (listener != null) listener.interrupted();
+    close();
+  }
+
+  @Override
   public void close() {
     if (closed) return;
     closed = true;
