@@ -22,8 +22,7 @@ public final class MainActivity extends Activity {
   private final BroadcastReceiver updates =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
-          if (root != null && homePanel == null && recordingPanel == null && !isFinishing())
-            render();
+          if (root != null && !isFinishing()) render();
         }
       };
 
@@ -56,20 +55,7 @@ public final class MainActivity extends Activity {
   }
 
   private boolean updatesRegistered;
-  private RecordingPanel homePanel;
-  private TextView homeRecordLabel;
-  private View homeRecordButton;
-  private boolean homePointerDown, homeTouchClick;
-  private DictationEngine.Factory recordingFactory;
-
-  void setRecordingFactory(DictationEngine.Factory factory) {
-    recordingFactory = factory;
-  }
-
-  private Dialog recorder;
-  private RecordingPanel recordingPanel;
   private String search = "", exportText = "";
-  private boolean wantsDictation, pendingAutoSave;
   private static final java.util.concurrent.ExecutorService exports =
       java.util.concurrent.Executors.newSingleThreadExecutor();
 
@@ -86,7 +72,7 @@ public final class MainActivity extends Activity {
     getWindow().setDecorFitsSystemWindows(false);
     store = new NoteStore(this);
     if (state != null) {
-      page = state.getInt("page");
+      page = state.getInt("page") == 0 ? 0 : 1;
       search = state.getString("search", "");
       exportText = state.getString("export", "");
     }
@@ -124,12 +110,15 @@ public final class MainActivity extends Activity {
     if (i.getBooleanExtra("dictate", false) || Intent.ACTION_ASSIST.equals(i.getAction())) {
       i.removeExtra("dictate");
       i.setAction(null);
-      new Handler(Looper.getMainLooper()).postDelayed(() -> record(true), 350);
+      page = 1;
+      render();
+      if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+          != PackageManager.PERMISSION_GRANTED)
+        requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 10);
     }
   }
 
   private void render() {
-    closeHomePanel();
     root = Ui.column(this);
     root.setBackgroundColor(Ui.background(this));
     root.setOnApplyWindowInsetsListener(
@@ -162,79 +151,12 @@ public final class MainActivity extends Activity {
     scroller.addView(body);
     root.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
     if (page == 0) home();
-    else if (page == 1) setup();
     else settings();
-    if (page == 0) {
-      LinearLayout foot = Ui.column(this);
-      Ui.pad(foot, 24, 8, 8);
-      LinearLayout mic = Ui.row(this);
-      mic.setGravity(Gravity.CENTER);
-      mic.setBackground(
-          new android.graphics.drawable.RippleDrawable(
-              android.content.res.ColorStateList.valueOf(0x33000000),
-              Ui.pill(this, Ui.primary(this)),
-              null));
-      Ui.pad(mic, 20, 16, 16);
-      mic.addView(
-          new Ui.Icon(this, "mic", Ui.onPrimary(this)),
-          new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
-      homeRecordLabel = Ui.bold(this, "  Hold to dictate", 17, Ui.onPrimary(this));
-      mic.addView(homeRecordLabel);
-      homeRecordButton = mic;
-      mic.setContentDescription(
-          "Hold to record; release to transcribe. Activate to open recorder.");
-      mic.setFocusable(true);
-      mic.setOnClickListener(
-          v -> {
-            if (!homeTouchClick) record(false);
-          });
-      mic.setOnTouchListener(
-          (v, event) -> {
-            switch (event.getActionMasked()) {
-              case MotionEvent.ACTION_DOWN -> {
-                if (homePanel != null && homePanel.busy()) return true;
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                    != PackageManager.PERMISSION_GRANTED) {
-                  requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 11);
-                  return true;
-                }
-                homePointerDown = true;
-                v.animate().scaleX(.98f).scaleY(.98f).setDuration(90);
-                startHomeHold();
-                return true;
-              }
-              case MotionEvent.ACTION_UP -> {
-                homePointerDown = false;
-                v.animate().scaleX(1).scaleY(1).setDuration(120);
-                if (homePanel != null) homePanel.stop();
-                homeTouchClick = true;
-                v.performClick();
-                homeTouchClick = false;
-                updateHomeControl();
-                return true;
-              }
-              case MotionEvent.ACTION_CANCEL -> {
-                homePointerDown = false;
-                v.animate().scaleX(1).scaleY(1).setDuration(120);
-                if (homePanel != null) homePanel.stop();
-                updateHomeControl();
-                return true;
-              }
-            }
-            return false;
-          });
-      foot.addView(mic);
-      TextView help = Ui.text(this, "Hold to record · release to save", 12, Ui.muted(this));
-      help.setGravity(Gravity.CENTER);
-      Ui.gap(foot, 6);
-      foot.addView(help);
-      root.addView(foot);
-    }
     LinearLayout nav = Ui.row(this);
     Ui.pad(nav, 16, 8, 10);
-    String[] labels = {"Notes", "Shortcut", "Settings"};
-    String[] icons = {"notes", "power", "settings"};
-    for (int i = 0; i < 3; i++) {
+    String[] labels = {"Notes", "Settings"};
+    String[] icons = {"notes", "settings"};
+    for (int i = 0; i < 2; i++) {
       final int target = i;
       LinearLayout tab = Ui.column(this);
       tab.setGravity(Gravity.CENTER);
@@ -345,7 +267,7 @@ public final class MainActivity extends Activity {
           Ui.text(
               this,
               search.trim().isEmpty()
-                  ? "Hold the record button to start."
+                  ? "Start a recording with the assistant shortcut."
                   : "Try a different word.",
               13,
               Ui.muted(this));
@@ -423,8 +345,7 @@ public final class MainActivity extends Activity {
     body.addView(
         Ui.text(
             this,
-            "Power-button long-press starts recording; a pause or Done stops it. The home-screen"
-                + " button records while held and stops on release.",
+            "Power-button long-press starts recording; a pause or Done stops it.",
             14,
             Ui.muted(this)));
   }
@@ -490,14 +411,7 @@ public final class MainActivity extends Activity {
     Ui.gap(dict, 20);
     dict.addView(Ui.bold(this, "Language", 16, Ui.onSurface(this)));
     Ui.gap(dict, 6);
-    dict.addView(
-        Ui.text(
-            this,
-            Prefs.language(this).equals("auto")
-                ? "Mixed Korean/English (cloud) / device language (Android)"
-                : Locale.forLanguageTag(Prefs.language(this)).getDisplayName(),
-            14,
-            Ui.muted(this)));
+    dict.addView(Ui.text(this, Prefs.languageLabel(Prefs.language(this)), 14, Ui.muted(this)));
     Ui.gap(dict, 10);
     dict.addView(Ui.button(this, "Change language", false, this::language));
     if (Prefs.offline(this)) {
@@ -506,34 +420,7 @@ public final class MainActivity extends Activity {
     }
     body.addView(dict);
     Ui.gap(body, 20);
-    LinearLayout after = card();
-    Switch copy = new Switch(this);
-    copy.setText("Copy transcript after saving");
-    copy.setTextSize(15);
-    copy.setTextColor(Ui.onSurface(this));
-    copy.setChecked(Prefs.autoCopy(this));
-    copy.setMinHeight(Ui.dp(this, 48));
-    copy.setThumbTintList(
-        new android.content.res.ColorStateList(
-            new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
-            new int[] {Ui.primary(this), Ui.muted(this)}));
-    copy.setOnCheckedChangeListener((b, v) -> Prefs.get(this).edit().putBoolean("copy", v).apply());
-    after.addView(copy);
-    body.addView(after);
-    Ui.gap(body, 20);
-    LinearLayout assistant = card();
-    assistant.addView(Ui.bold(this, "Default assistant", 17, Ui.onSurface(this)));
-    Ui.gap(assistant, 6);
-    assistant.addView(
-        Ui.text(
-            this,
-            isAssistant() ? "Relay is selected" : "Relay is not selected",
-            14,
-            Ui.muted(this)));
-    Ui.gap(assistant, 12);
-    assistant.addView(
-        Ui.button(this, "Open Android assistant settings", false, this::chooseAssistant));
-    body.addView(assistant);
+    setup();
     Ui.gap(body, 20);
     LinearLayout accessibility = card();
     accessibility.addView(Ui.bold(this, "Accessibility", 17, Ui.onSurface(this)));
@@ -741,47 +628,6 @@ public final class MainActivity extends Activity {
     render();
   }
 
-  private void startHomeHold() {
-    closeHomePanel();
-    body.removeAllViews();
-    homePanel =
-        new RecordingPanel(
-            this,
-            () -> {
-              closeHomePanel();
-              render();
-            },
-            recordingFactory);
-    homePanel.observe(this::updateHomeControl);
-    body.addView(homePanel);
-    if (body.getParent() instanceof ScrollView scroll) scroll.scrollTo(0, 0);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    homePanel.start(false);
-    updateHomeControl();
-  }
-
-  private void updateHomeControl() {
-    if (homeRecordButton == null || homeRecordLabel == null) return;
-    boolean processing = homePanel != null && homePanel.processing();
-    homeRecordButton.setEnabled(!processing);
-    homeRecordLabel.setText(
-        processing
-            ? "  Transcribing…"
-            : homePointerDown && homePanel != null && homePanel.engineActive()
-                ? "  Release to save"
-                : "  Hold to dictate");
-  }
-
-  private void closeHomePanel() {
-    if (homePanel != null) {
-      RecordingPanel old = homePanel;
-      homePanel = null;
-      old.observe(null);
-      old.close();
-    }
-    if (getWindow() != null) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-  }
-
   private void language() {
     String[] names = {
       "Mixed Korean/English (cloud) / device language (Android)",
@@ -866,71 +712,16 @@ public final class MainActivity extends Activity {
     }
   }
 
-  private void record(boolean autoSave) {
-    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-        != PackageManager.PERMISSION_GRANTED) {
-      wantsDictation = true;
-      pendingAutoSave = autoSave;
-      requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 10);
-      return;
-    }
-    if (recorder != null && recorder.isShowing()) return;
-    recorder = new Dialog(this);
-    recordingPanel = new RecordingPanel(this, () -> recorder.dismiss());
-    recorder.setContentView(recordingPanel);
-    Window w = recorder.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(
-          new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-      w.addFlags(
-          WindowManager.LayoutParams.FLAG_DIM_BEHIND
-              | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-      WindowManager.LayoutParams lp = w.getAttributes();
-      lp.gravity = Gravity.BOTTOM;
-      lp.dimAmount = .6f;
-      w.setAttributes(lp);
-    }
-    recorder.setOnDismissListener(
-        d -> {
-          recordingPanel.close();
-          recordingPanel = null;
-          if (page == 0) render();
-        });
-    recorder.show();
-    if (w != null) w.setLayout(-1, -2);
-    recordingPanel.postDelayed(
-        () -> {
-          if (recordingPanel != null && autoSave) recordingPanel.start(true);
-        },
-        180);
-  }
-
   @Override
   public void onRequestPermissionsResult(int req, String[] permissions, int[] result) {
     super.onRequestPermissionsResult(req, permissions, result);
-    if (result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED) {
-      render();
-      if (req == 10 && wantsDictation) {
-        wantsDictation = false;
-        record(pendingAutoSave);
-      }
-    } else {
-      wantsDictation = false;
-      new AlertDialog.Builder(this)
-          .setTitle("Microphone needed")
-          .setMessage(
-              "Relay needs microphone permission to transcribe your voice. You can enable it in"
-                  + " Android's app settings.")
-          .setNegativeButton("Later", null)
-          .setPositiveButton(
-              "Open app settings",
-              (d, w) ->
-                  openSettings(
-                      new Intent(
-                          Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                          android.net.Uri.parse("package:" + getPackageName()))))
+    render();
+    if (result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED)
+      Toast.makeText(
+              this,
+              "Microphone allowed. Start Relay with the assistant shortcut.",
+              Toast.LENGTH_LONG)
           .show();
-    }
   }
 
   private void note(NoteStore.Note n) {
@@ -1119,7 +910,7 @@ public final class MainActivity extends Activity {
             Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
             false,
             accessibilitySettings);
-    if (root != null && homePanel == null && recordingPanel == null) {
+    if (root != null) {
       CloudJobs.recover(this);
       render();
     }
@@ -1133,21 +924,11 @@ public final class MainActivity extends Activity {
   }
 
   @Override
-  protected void onStop() {
-    homePointerDown = false;
-    closeHomePanel();
-    if (recorder != null && recorder.isShowing()) recorder.dismiss();
-    super.onStop();
-  }
-
-  @Override
   protected void onDestroy() {
     if (updatesRegistered) {
       unregisterReceiver(updates);
       updatesRegistered = false;
     }
-    closeHomePanel();
-    if (recordingPanel != null) recordingPanel.close();
     store.close();
     super.onDestroy();
   }

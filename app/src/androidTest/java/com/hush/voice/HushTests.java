@@ -551,10 +551,14 @@ public final class HushTests {
     getInstrumentation().waitForIdleSync();
     main(
         () -> {
-          View shortcut = find(activity.getWindow().getDecorView(), "Shortcut");
-          assertNotNull(shortcut);
-          ((View) shortcut.getParent()).performClick();
-          assertNotNull(find(activity.getWindow().getDecorView(), "Shortcut"));
+          assertNull(find(activity.getWindow().getDecorView(), "Hold to dictate"));
+          assertNull(find(activity.getWindow().getDecorView(), "Shortcut"));
+          View settings = find(activity.getWindow().getDecorView(), "Settings");
+          assertNotNull(settings);
+          ((View) settings.getParent()).performClick();
+          assertNotNull(find(activity.getWindow().getDecorView(), "Side button"));
+          assertNotNull(find(activity.getWindow().getDecorView(), "Default assistant"));
+          assertNull(find(activity.getWindow().getDecorView(), "Copy transcript after saving"));
           activity.finish();
         });
   }
