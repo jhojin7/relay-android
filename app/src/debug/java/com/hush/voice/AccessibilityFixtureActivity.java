@@ -17,9 +17,19 @@ public final class AccessibilityFixtureActivity extends Activity {
     layout.setOrientation(LinearLayout.VERTICAL);
     first = editor(layout, "first", InputType.TYPE_CLASS_TEXT);
     second = editor(layout, "second", InputType.TYPE_CLASS_TEXT);
-    password = editor(layout, "password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-    visiblePassword = editor(layout, "visible password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-    numericPassword = editor(layout, "numeric password", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+    password =
+        editor(
+            layout, "password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    visiblePassword =
+        editor(
+            layout,
+            "visible password",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+    numericPassword =
+        editor(
+            layout,
+            "numeric password",
+            InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
     setContentView(layout);
   }
 

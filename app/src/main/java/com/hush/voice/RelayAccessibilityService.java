@@ -6,16 +6,16 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
-import android.provider.Settings;
 import android.os.Handler;
 import android.os.Looper;
-import java.util.Objects;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Display;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 /** Main-thread service API. Snapshots contain metadata only, never editor text. */
@@ -35,7 +35,10 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private volatile State state = new State(false, -1, false, false);
   private WindowManager overlay;
   private final Handler handler = new Handler(Looper.getMainLooper());
-  private final Runnable refreshPending = () -> { if (instance == this) refresh(); };
+  private final Runnable refreshPending =
+      () -> {
+        if (instance == this) refresh();
+      };
   // Package-private seam for the in-process instrumentation fixture. Production uses own package.
   java.util.function.Predicate<CharSequence> ownPackage =
       name -> getPackageName().contentEquals(name);
@@ -54,16 +57,22 @@ public final class RelayAccessibilityService extends AccessibilityService {
       // Keep only an opaque identity: a node copy would retain its text payload.
       uniqueId = android.os.Build.VERSION.SDK_INT >= 33 ? node.getUniqueId() : null;
     }
-    @Override public boolean equals(Object value) {
+
+    @Override
+    public boolean equals(Object value) {
       if (!(value instanceof Field other)) return false;
-      return windowId == other.windowId && selectionStart == other.selectionStart
-          && selectionEnd == other.selectionEnd && Objects.equals(packageName, other.packageName)
-          && Objects.equals(viewId, other.viewId) && Objects.equals(uniqueId, other.uniqueId);
-    }
-    @Override public int hashCode() {
-      return Objects.hash(packageName, viewId, windowId, selectionStart, selectionEnd, uniqueId);
+      return windowId == other.windowId
+          && selectionStart == other.selectionStart
+          && selectionEnd == other.selectionEnd
+          && Objects.equals(packageName, other.packageName)
+          && Objects.equals(viewId, other.viewId)
+          && Objects.equals(uniqueId, other.uniqueId);
     }
 
+    @Override
+    public int hashCode() {
+      return Objects.hash(packageName, viewId, windowId, selectionStart, selectionEnd, uniqueId);
+    }
   }
 
   public static final class State {
@@ -80,15 +89,20 @@ public final class RelayAccessibilityService extends AccessibilityService {
       eligibleFieldFocused = eligible;
       relayFieldFocused = own;
     }
-    @Override public boolean equals(Object value) {
+
+    @Override
+    public boolean equals(Object value) {
       if (!(value instanceof State other)) return false;
-      return keyboardVisible == other.keyboardVisible && keyboardTop == other.keyboardTop
-          && eligibleFieldFocused == other.eligibleFieldFocused && relayFieldFocused == other.relayFieldFocused;
-    }
-    @Override public int hashCode() {
-      return Objects.hash(keyboardVisible, keyboardTop, eligibleFieldFocused, relayFieldFocused);
+      return keyboardVisible == other.keyboardVisible
+          && keyboardTop == other.keyboardTop
+          && eligibleFieldFocused == other.eligibleFieldFocused
+          && relayFieldFocused == other.relayFieldFocused;
     }
 
+    @Override
+    public int hashCode() {
+      return Objects.hash(keyboardVisible, keyboardTop, eligibleFieldFocused, relayFieldFocused);
+    }
   }
 
   public static RelayAccessibilityService connected() {
@@ -156,8 +170,10 @@ public final class RelayAccessibilityService extends AccessibilityService {
       if (android.os.Build.VERSION.SDK_INT < 33) window.recycle();
     }
     AccessibilityNodeInfo focused = focusedInput();
-    boolean own = focused != null && focused.getPackageName() != null
-        && ownPackage.test(focused.getPackageName());
+    boolean own =
+        focused != null
+            && focused.getPackageName() != null
+            && ownPackage.test(focused.getPackageName());
     State next = new State(visible, top, eligible(focused), own);
     recycle(focused);
     if (!next.equals(state)) {
@@ -175,8 +191,11 @@ public final class RelayAccessibilityService extends AccessibilityService {
   }
 
   private boolean eligible(AccessibilityNodeInfo node) {
-    return node != null && node.isEditable() && !password(node)
-        && node.getPackageName() != null && !ownPackage.test(node.getPackageName());
+    return node != null
+        && node.isEditable()
+        && !password(node)
+        && node.getPackageName() != null
+        && !ownPackage.test(node.getPackageName());
   }
 
   static boolean password(AccessibilityNodeInfo node) {
@@ -185,9 +204,9 @@ public final class RelayAccessibilityService extends AccessibilityService {
     int inputClass = type & InputType.TYPE_MASK_CLASS;
     int variation = type & InputType.TYPE_MASK_VARIATION;
     return (inputClass == InputType.TYPE_CLASS_TEXT
-        && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
-            || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+            && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
         || (inputClass == InputType.TYPE_CLASS_NUMBER
             && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
   }

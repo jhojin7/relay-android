@@ -28,9 +28,11 @@ public final class AccessibilityTests {
   }
 
   void tearDown() throws Exception {
-    i.runOnMainSync(() -> {
-      if (service != null && originalOwnPackage != null) service.ownPackage = originalOwnPackage;
-    });
+    i.runOnMainSync(
+        () -> {
+          if (service != null && originalOwnPackage != null)
+            service.ownPackage = originalOwnPackage;
+        });
     if (settings != null) i.runOnMainSync(() -> settings.finish());
     if (activity != null) i.runOnMainSync(() -> activity.finish());
     shell("settings put secure enabled_accessibility_services null");
@@ -51,6 +53,36 @@ public final class AccessibilityTests {
     while (!condition.getAsBoolean() && android.os.SystemClock.uptimeMillis() < end)
       Thread.sleep(100);
     assertTrue(condition.getAsBoolean());
+  }
+
+  public void testPasswordInputTypesWithoutPasswordFlag() {
+    android.view.accessibility.AccessibilityNodeInfo node =
+        android.view.accessibility.AccessibilityNodeInfo.obtain();
+    try {
+      int[] types = {
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        android.text.InputType.TYPE_CLASS_NUMBER
+            | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+      };
+      for (int type : types) {
+        node.setInputType(type);
+        assertFalse(node.isPassword());
+        assertTrue(RelayAccessibilityService.password(node));
+      }
+      node.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+      assertFalse(RelayAccessibilityService.password(node));
+      node.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+      assertFalse(RelayAccessibilityService.password(node));
+      node.setPassword(true);
+      assertTrue(RelayAccessibilityService.password(node));
+    } finally {
+      if (android.os.Build.VERSION.SDK_INT < 33) node.recycle();
+    }
   }
 
   public void testKeyboardFocusAndSetupStatus() throws Exception {
@@ -81,7 +113,7 @@ public final class AccessibilityTests {
         () -> assertNotNull(find(settings.getWindow().getDecorView(), "Accessibility connected")));
     i.runOnMainSync(
         () -> {
-          assertTrue(RelayAccessibilityService.connected() .state().eligibleFieldFocused == false);
+          assertTrue(RelayAccessibilityService.connected().state().eligibleFieldFocused == false);
           assertNotNull(RelayAccessibilityService.connected().overlayWindowManager());
         });
     activity =
@@ -116,11 +148,14 @@ public final class AccessibilityTests {
           activity.second.requestFocus();
           activity.second.setSelection(2);
         });
-    i.runOnMainSync(() -> {
-      RelayAccessibilityService.Field target = RelayAccessibilityService.connected().captureTarget();
-      assertNotNull(target);
-      assertTrue(target.selectionStart == 2);
-    });
+    i.waitForIdleSync();
+    i.runOnMainSync(
+        () -> {
+          RelayAccessibilityService.Field target =
+              RelayAccessibilityService.connected().captureTarget();
+          assertNotNull(target);
+          assertTrue(target.selectionStart == 2);
+        });
     i.runOnMainSync(
         () ->
             activity
@@ -129,9 +164,13 @@ public final class AccessibilityTests {
     await(() -> !RelayAccessibilityService.connected().state().keyboardVisible);
     assertTrue(RelayAccessibilityService.connected().state().eligibleFieldFocused);
     i.runOnMainSync(() -> activity.password.requestFocus());
-    await(() -> RelayAccessibilityService.connected() .state().eligibleFieldFocused == false);
-    for (android.widget.EditText secret : new android.widget.EditText[] {activity.visiblePassword, activity.numericPassword}) {
-      i.runOnMainSync(() -> { activity.second.requestFocus(); });
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused == false);
+    for (android.widget.EditText secret :
+        new android.widget.EditText[] {activity.visiblePassword, activity.numericPassword}) {
+      i.runOnMainSync(
+          () -> {
+            activity.second.requestFocus();
+          });
       await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
       i.runOnMainSync(() -> secret.requestFocus());
       await(() -> !RelayAccessibilityService.connected().state().eligibleFieldFocused);
