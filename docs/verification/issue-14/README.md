@@ -36,3 +36,15 @@ The overlay pill and assistant handoff are separate work in #10. The existing
 `RecordingPanel` remains because the assistant session still uses it on this base.
 Countdown and floating-button behavior belong to their respective pill work items.
 Real-device entry-point acceptance should follow that integration.
+
+## Review follow-up
+
+- Required debug build, instrumentation APK build and lint pass after review fixes.
+- Disposable API 35 runtime suite: **63 passed, 0 failed**; dark screenshot journey:
+  **1 passed, 0 failed**. Refreshed Notes and Settings screenshots above.
+- Regression coverage verifies a legacy enabled clipboard preference leaves existing
+  clipboard text untouched, recording/uploading rows are excluded, recovery expansion
+  survives rendering and saved state, deletion requires confirmation, and note rows
+  expose named Copy/Edit/Share/Delete accessibility actions.
+- ACTION_ASSIST retains its manifest filter and currently opens Settings, including
+  microphone-denial guidance. Overlay routing follows the separate PR #20 integration.
