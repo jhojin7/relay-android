@@ -56,6 +56,120 @@ public final class EvaluationUiTests {
     return null;
   }
 
+  public void testDateChangesPreserveSearchFocusAndText() throws Exception {
+    MainActivity activity =
+        (MainActivity)
+            instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    try {
+      cloud.main(
+          () -> {
+            EditText search = findSearch(activity.getWindow().getDecorView());
+            search.setText("search wording");
+            search.requestFocus();
+            search.setSelection(3);
+            try {
+              java.lang.reflect.Field field = MainActivity.class.getDeclaredField("updates");
+              field.setAccessible(true);
+              BroadcastReceiver receiver = (BroadcastReceiver) field.get(activity);
+              for (String action :
+                  new String[] {
+                    Intent.ACTION_DATE_CHANGED,
+                    Intent.ACTION_TIME_CHANGED,
+                    Intent.ACTION_TIMEZONE_CHANGED
+                  }) {
+                receiver.onReceive(context, new Intent(action));
+                assertTrue(search == findSearch(activity.getWindow().getDecorView()));
+                assertTrue(search.hasFocus());
+                assertEquals("search wording", search.getText().toString());
+                assertEquals(3, search.getSelectionStart());
+              }
+            } catch (ReflectiveOperationException e) {
+              throw new AssertionError(e);
+            }
+          });
+    } finally {
+      cloud.main(activity::finish);
+    }
+  }
+
+  public void testSettingsLanguageMatchesPicker() throws Exception {
+    Prefs.get(context).edit().putString("language", "en-US").commit();
+    MainActivity activity =
+        (MainActivity)
+            instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class)
+                    .putExtra("setup", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    try {
+      cloud.main(
+          () -> {
+            assertNotNull(find(activity.getWindow().getDecorView(), "English (US)"));
+            try {
+              java.lang.reflect.Method method = MainActivity.class.getDeclaredMethod("language");
+              method.setAccessible(true);
+              method.invoke(activity);
+            } catch (ReflectiveOperationException e) {
+              throw new AssertionError(e);
+            }
+          });
+      instrumentation.waitForIdleSync();
+      assertNotNull(node("English (US)"));
+      instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    } finally {
+      cloud.main(activity::finish);
+    }
+  }
+
+  public void testOwnedDialogsDismissOnRecreation() throws Exception {
+    for (String methodName : new String[] {"microphoneDenied", "deleteNote"}) {
+      MainActivity activity =
+          (MainActivity)
+              instrumentation.startActivitySync(
+                  new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+      Instrumentation.ActivityMonitor monitor =
+          instrumentation.addMonitor(MainActivity.class.getName(), null, false);
+      try {
+        final AlertDialog[] dialog = new AlertDialog[1];
+        cloud.main(
+            () -> {
+              try {
+                java.lang.reflect.Method method;
+                if (methodName.equals("deleteNote")) {
+                  try (NoteStore store = new NoteStore(context)) {
+                    store.save("Keep this note", "en-US", 1);
+                    method = MainActivity.class.getDeclaredMethod(methodName, NoteStore.Note.class);
+                    method.setAccessible(true);
+                    method.invoke(activity, store.list("").get(0));
+                  }
+                } else {
+                  method = MainActivity.class.getDeclaredMethod(methodName);
+                  method.setAccessible(true);
+                  method.invoke(activity);
+                }
+                java.lang.reflect.Field field = MainActivity.class.getDeclaredField("ownedDialogs");
+                field.setAccessible(true);
+                dialog[0] = ((java.util.List<AlertDialog>) field.get(activity)).get(0);
+                assertTrue(dialog[0].isShowing());
+                activity.recreate();
+              } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+              }
+            });
+        Activity replacement = monitor.waitForActivityWithTimeout(5000);
+        assertNotNull(replacement);
+        cloud.main(
+            () -> {
+              assertFalse(dialog[0].isShowing());
+              replacement.finish();
+            });
+      } finally {
+        instrumentation.removeMonitor(monitor);
+        cloud.main(activity::finish);
+      }
+    }
+  }
+
   public void testNotesAndSettingsScreenshots() throws Exception {
     cloud.groq();
     try (NoteStore store = new NoteStore(context)) {
@@ -171,6 +285,15 @@ public final class EvaluationUiTests {
             View retry = find(root, "Retry with current model");
             assertNotNull(retry);
             assertFalse(retry.isShown());
+            assertEquals("Collapsed", summary.getStateDescription().toString());
+            summary.performClick();
+            assertEquals(
+                "1 recording didn't upload · Hide", ((TextView) summary).getText().toString());
+            assertEquals("Expanded", summary.getStateDescription().toString());
+            summary.performClick();
+            assertEquals(
+                "1 recording didn't upload · Show", ((TextView) summary).getText().toString());
+            assertEquals("Collapsed", summary.getStateDescription().toString());
             summary.performClick();
             assertTrue(retry.isShown());
             assertTrue(retry.isEnabled());
