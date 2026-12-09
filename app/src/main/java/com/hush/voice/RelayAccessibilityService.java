@@ -18,7 +18,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArraySet;
 
-/** Main-thread service API. Snapshots contain metadata only, never editor text. */
+/** Main-thread service API. Continuous state contains no editor text. */
 public final class RelayAccessibilityService extends AccessibilityService {
   public enum SetupState {
     NOT_ENABLED,
@@ -45,22 +45,28 @@ public final class RelayAccessibilityService extends AccessibilityService {
   public static final class Field {
     public final String packageName, viewId;
     public final int windowId, selectionStart, selectionEnd;
+    // Retained only for exact framework source-node equality during this invocation.
+    // Never persist, expose or log the node (its framework snapshot can include editor text).
+    private final AccessibilityNodeInfo identity;
     public final String uniqueId;
 
     private Field(AccessibilityNodeInfo node) {
       packageName = node.getPackageName().toString();
       viewId = node.getViewIdResourceName();
       windowId = node.getWindowId();
+      identity = new AccessibilityNodeInfo(node);
       selectionStart = node.getTextSelectionStart();
       selectionEnd = node.getTextSelectionEnd();
-      // Keep only an opaque identity: a node copy would retain its text payload.
+      // Some native/custom editors have no uniqueId; framework equality also checks source
+      // identity.
       uniqueId = android.os.Build.VERSION.SDK_INT >= 33 ? node.getUniqueId() : null;
     }
 
     @Override
     public boolean equals(Object value) {
       if (!(value instanceof Field other)) return false;
-      return windowId == other.windowId
+      return identity.equals(other.identity)
+          && windowId == other.windowId
           && selectionStart == other.selectionStart
           && selectionEnd == other.selectionEnd
           && Objects.equals(packageName, other.packageName)
@@ -70,7 +76,8 @@ public final class RelayAccessibilityService extends AccessibilityService {
 
     @Override
     public int hashCode() {
-      return Objects.hash(packageName, viewId, windowId, selectionStart, selectionEnd, uniqueId);
+      return Objects.hash(
+          packageName, viewId, windowId, identity, selectionStart, selectionEnd, uniqueId);
     }
   }
 
@@ -230,6 +237,24 @@ public final class RelayAccessibilityService extends AccessibilityService {
     } finally {
       recycle(node);
     }
+  }
+
+  /** Checks the live editor, including selection, immediately before a single dispatch. */
+  boolean paste(Field target, String text) {
+    return paste(target, text, ownPackage);
+  }
+
+  boolean paste(
+      Field target, String text, java.util.function.Predicate<CharSequence> excludedPackage) {
+    if (android.os.Build.VERSION.SDK_INT < 33 || instance != this || target == null) return false;
+    Field current = captureTarget(excludedPackage);
+    if (!target.equals(current) || getInputMethod() == null) return false;
+    android.accessibilityservice.InputMethod.AccessibilityInputConnection connection =
+        getInputMethod().getCurrentInputConnection();
+    if (connection == null) return false;
+    // commitText has no success result. Once dispatched, callers must never retry.
+    connection.commitText(text, 1, null);
+    return true;
   }
 
   /** Valid only for this connected service lifetime; remove owned views on disconnect. */

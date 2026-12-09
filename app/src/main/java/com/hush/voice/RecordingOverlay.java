@@ -26,7 +26,22 @@ final class RecordingOverlay implements DictationEngine.Listener {
   private final Handler handler = new Handler(Looper.getMainLooper());
   private final RelayAccessibilityService.Listener changes = this::position;
   private final WindowManager.LayoutParams params;
-  private boolean closed, terminal, capturing;
+  private boolean closed, terminal, capturing, resolving;
+  private TranscriptDraft draft;
+  private long readyAt;
+  private int countdown;
+  private final Runnable countdownTick =
+      new Runnable() {
+        @Override
+        public void run() {
+          if (closed || terminal || resolving || draft == null || countdown == 0) return;
+          float fraction =
+              Math.min(1f, (SystemClock.elapsedRealtime() - readyAt) / (float) countdown);
+          pill.progress(fraction);
+          if (fraction >= 1) confirm();
+          else handler.postDelayed(this, 16);
+        }
+      };
   private long generation = 1;
   private final long started = SystemClock.elapsedRealtime();
   private final Runnable tick =
@@ -128,15 +143,93 @@ final class RecordingOverlay implements DictationEngine.Listener {
       draft.resolve(draft.receivedText);
       return;
     }
+    if (this.draft != null) return;
+    this.draft = draft;
+    capturing = false;
+    handler.removeCallbacks(tick);
+    countdown = Prefs.countdownMillis(context);
+    readyAt = SystemClock.elapsedRealtime();
+    // Ready owns Back, but is above the IME and does not open an editor connection.
+    params.flags =
+        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+    windows.updateViewLayout(pill, params);
+    pill.ready(draft.receivedText, this::confirm, this::beginEditing, this::saveWithoutPaste);
+    if (countdown == 0) pill.pauseCountdown();
+    else countdownTick.run();
+  }
+
+  /** Issue #13 can replace this hook with its editor; pausing alone never resolves the draft. */
+  void beginEditing() {
+    if (closed || terminal || resolving || draft == null) return;
+    countdown = 0;
+    handler.removeCallbacks(countdownTick);
+    pill.pauseCountdown();
+  }
+
+  void confirm() {
+    if (closed || terminal || resolving || draft == null) return;
+    resolving = true; // Set BEFORE scheduling or dispatching: countdown and ✓ can race.
+    handler.removeCallbacks(countdownTick);
+    params.flags =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+    windows.updateViewLayout(pill, params);
+    long invocation = generation;
+    long deadline = SystemClock.elapsedRealtime() + 750;
+    handler.post(
+        new Runnable() {
+          @Override
+          public void run() {
+            if (closed || invocation != generation) return;
+            boolean pasted = false;
+            try {
+              pasted = accessibility.paste(target, draft.receivedText);
+            } catch (RuntimeException uncertainDispatch) {
+              // A dispatch may have reached the editor. Never retry or copy on an uncertain result.
+              resolveReady("Saved");
+              return;
+            }
+            if (pasted) {
+              resolveReady("Pasted");
+              return;
+            }
+            if (target != null
+                && RelayAccessibilityService.connected() == accessibility
+                && android.os.Build.VERSION.SDK_INT >= 33
+                && SystemClock.elapsedRealtime() < deadline) {
+              handler.postDelayed(this, 50);
+              return;
+            }
+            String message = "Copied";
+            try {
+              Prefs.copy(context, draft.receivedText);
+            } catch (RuntimeException clipboardUnavailable) {
+              message = "Saved · Couldn't copy";
+            }
+            resolveReady(message);
+          }
+        });
+  }
+
+  void saveWithoutPaste() {
+    if (closed || terminal || resolving || draft == null) return;
+    resolving = true;
+    handler.removeCallbacks(countdownTick);
+    resolveReady("Saved");
+  }
+
+  private void resolveReady(String message) {
+    TranscriptDraft pending = draft;
+    draft = null;
     try {
-      if (draft.resolve(draft.receivedText) <= 0) {
-        error("Recording is no longer pending");
+      if (pending.resolve(pending.receivedText) <= 0) {
+        finishBriefly("Recording is no longer pending");
         return;
       }
-      Prefs.copy(context, draft.receivedText);
-      finishBriefly("Copied");
+      finishBriefly(message);
     } catch (RuntimeException failure) {
-      error("Couldn't save. Draft kept in Relay");
+      finishBriefly("Couldn't save. Draft kept in Relay");
     }
   }
 
@@ -159,6 +252,10 @@ final class RecordingOverlay implements DictationEngine.Listener {
     capturing = false;
     handler.removeCallbacks(tick);
     pill.terminal(message);
+    params.flags =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+    if (pill.isAttachedToWindow()) windows.updateViewLayout(pill, params);
     long invocation = generation;
     handler.postDelayed(
         () -> {
@@ -168,7 +265,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
   }
 
   void stop() {
-    if (!closed && !terminal) engine.stop();
+    if (!closed && !terminal && draft == null) engine.stop();
   }
 
   boolean finished() {
@@ -182,12 +279,32 @@ final class RecordingOverlay implements DictationEngine.Listener {
 
   void discard() {
     if (closed || terminal) return;
+    if (resolving) return;
+    if (draft != null) {
+      TranscriptDraft pending = draft;
+      draft = null;
+      try {
+        pending.discard();
+      } catch (RuntimeException failure) {
+        error("Couldn't discard. Draft kept in Relay");
+        return;
+      }
+    }
     engine.cancel();
     close();
   }
 
   void close() {
     if (closed) return;
+    if (draft != null) {
+      TranscriptDraft pending = draft;
+      draft = null;
+      try {
+        pending.resolve(pending.receivedText);
+      } catch (RuntimeException failure) {
+        /* Durable draft remains recoverable, without paste. */
+      }
+    }
     closed = true;
     generation++;
     handler.removeCallbacksAndMessages(null);

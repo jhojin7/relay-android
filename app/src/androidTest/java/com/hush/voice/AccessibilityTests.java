@@ -64,6 +64,77 @@ public final class AccessibilityTests {
         });
   }
 
+  public void testPasteAtCursorSelectionCompositionAndChangedTarget() throws Exception {
+    shell("appops set com.hush.voice ACCESS_RESTRICTED_SETTINGS allow");
+    shell(
+        "settings put secure enabled_accessibility_services"
+            + " com.hush.voice/.RelayAccessibilityService");
+    shell("settings put secure accessibility_enabled 1");
+    await(() -> RelayAccessibilityService.connected() != null);
+    service = RelayAccessibilityService.connected();
+    activity =
+        (AccessibilityFixtureActivity)
+            i.startActivitySync(
+                new Intent(i.getTargetContext(), AccessibilityFixtureActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    i.runOnMainSync(
+        () -> {
+          activity.first.requestFocus();
+          activity.first.setText("before  after");
+          activity.first.setSelection(7);
+          activity.first.postDelayed(
+              () ->
+                  activity
+                      .getSystemService(InputMethodManager.class)
+                      .showSoftInput(activity.first, InputMethodManager.SHOW_IMPLICIT),
+              300);
+        });
+    await(() -> service.state().keyboardVisible);
+    awaitSelection(7, 7);
+    Thread.sleep(300);
+    i.runOnMainSync(
+        () -> {
+          RelayAccessibilityService.Field target = service.captureTarget(name -> false);
+          assertNotNull(target);
+          assertTrue(service.paste(target, "INSERT", name -> false));
+        });
+    await(() -> activity.first.getText().toString().equals("before INSERT after"));
+    i.runOnMainSync(() -> activity.first.setSelection(7, 13));
+    awaitSelection(7, 13);
+    i.runOnMainSync(
+        () -> assertTrue(service.paste(service.captureTarget(name -> false), "선택", name -> false)));
+    await(() -> activity.first.getText().toString().equals("before 선택 after"));
+    i.runOnMainSync(
+        () -> {
+          activity.first.setText("앞 ");
+          activity.first.setSelection(2);
+          android.view.inputmethod.InputConnection connection =
+              activity.first.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+          connection.setComposingText("한글", 1);
+        });
+    awaitSelection(4, 4);
+    i.runOnMainSync(
+        () ->
+            assertTrue(service.paste(service.captureTarget(name -> false), " 추가", name -> false)));
+    await(() -> activity.first.getText().toString().equals("앞 한글 추가"));
+    RelayAccessibilityService.Field[] original = new RelayAccessibilityService.Field[1];
+    i.runOnMainSync(
+        () -> {
+          original[0] = service.captureTarget(name -> false);
+          activity.second.requestFocus();
+        });
+    Thread.sleep(400);
+    i.runOnMainSync(
+        () -> {
+          assertFalse(service.paste(original[0], "WRONG", name -> false));
+          assertFalse(service.paste(service.captureTarget(name -> false), "OWN"));
+          assertEquals("", activity.second.getText().toString());
+          activity.password.requestFocus();
+        });
+    Thread.sleep(300);
+    i.runOnMainSync(() -> assertNull(service.captureTarget(name -> false)));
+  }
+
   public void testPasswordInputTypesWithoutPasswordFlag() {
     android.view.accessibility.AccessibilityNodeInfo node =
         android.view.accessibility.AccessibilityNodeInfo.obtain();
