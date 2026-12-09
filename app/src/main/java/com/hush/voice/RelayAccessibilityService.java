@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.provider.Settings;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.Objects;
 import android.text.InputType;
 import android.view.Display;
 import android.view.WindowManager;
@@ -31,6 +34,8 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private static volatile RelayAccessibilityService instance;
   private volatile State state = new State(false, -1, false, false);
   private WindowManager overlay;
+  private final Handler handler = new Handler(Looper.getMainLooper());
+  private final Runnable refreshPending = () -> { if (instance == this) refresh(); };
   // Package-private seam for the in-process instrumentation fixture. Production uses own package.
   java.util.function.Predicate<CharSequence> ownPackage =
       name -> getPackageName().contentEquals(name);
@@ -49,6 +54,16 @@ public final class RelayAccessibilityService extends AccessibilityService {
       // Keep only an opaque identity: a node copy would retain its text payload.
       uniqueId = android.os.Build.VERSION.SDK_INT >= 33 ? node.getUniqueId() : null;
     }
+    @Override public boolean equals(Object value) {
+      if (!(value instanceof Field other)) return false;
+      return windowId == other.windowId && selectionStart == other.selectionStart
+          && selectionEnd == other.selectionEnd && Objects.equals(packageName, other.packageName)
+          && Objects.equals(viewId, other.viewId) && Objects.equals(uniqueId, other.uniqueId);
+    }
+    @Override public int hashCode() {
+      return Objects.hash(packageName, viewId, windowId, selectionStart, selectionEnd, uniqueId);
+    }
+
   }
 
   public static final class State {
@@ -65,6 +80,15 @@ public final class RelayAccessibilityService extends AccessibilityService {
       eligibleFieldFocused = eligible;
       relayFieldFocused = own;
     }
+    @Override public boolean equals(Object value) {
+      if (!(value instanceof State other)) return false;
+      return keyboardVisible == other.keyboardVisible && keyboardTop == other.keyboardTop
+          && eligibleFieldFocused == other.eligibleFieldFocused && relayFieldFocused == other.relayFieldFocused;
+    }
+    @Override public int hashCode() {
+      return Objects.hash(keyboardVisible, keyboardTop, eligibleFieldFocused, relayFieldFocused);
+    }
+
   }
 
   public static RelayAccessibilityService connected() {
@@ -108,11 +132,13 @@ public final class RelayAccessibilityService extends AccessibilityService {
   protected void onServiceConnected() {
     instance = this;
     refresh();
+    notifyListeners();
   }
 
   @Override
   public void onAccessibilityEvent(AccessibilityEvent event) {
-    refresh();
+    if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return;
+    if (!handler.hasCallbacks(refreshPending)) handler.postDelayed(refreshPending, 75);
   }
 
   private void refresh() {
@@ -131,8 +157,11 @@ public final class RelayAccessibilityService extends AccessibilityService {
     AccessibilityNodeInfo focused = focusedInput();
     boolean own = focused != null && focused.getPackageName() != null
         && ownPackage.test(focused.getPackageName());
-    state = new State(visible, top, eligible(focused), own);
-    notifyListeners();
+    State next = new State(visible, top, eligible(focused), own);
+    if (!next.equals(state)) {
+      state = next;
+      notifyListeners();
+    }
   }
 
   private AccessibilityNodeInfo focusedInput() {
@@ -180,6 +209,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
 
   private void disconnect() {
     if (instance != this) return;
+    handler.removeCallbacks(refreshPending);
     instance = null;
     overlay = null;
     state = new State(false, -1, false, false);
