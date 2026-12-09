@@ -359,6 +359,18 @@ public final class HushTests {
     }
   }
 
+  public void testInterruptedCorrectionRecoversLatestTextAndOriginal() {
+    try (NoteStore store = new NoteStore(context)) {
+      TranscriptDraft draft = store.prepareDraft("received words", "en-US", 2);
+      draft.edit("corrected words");
+      store.getWritableDatabase().execSQL("UPDATE transcript_drafts SET owner='previous-process'");
+      assertTrue(store.recoverDraft());
+      assertEquals("corrected words", store.list("").get(0).text);
+      assertEquals("received words", store.list("").get(0).originalText);
+      assertFalse(store.recoverDraft());
+    }
+  }
+
   public void testFailedResolveRecoversInSameProcess() {
     try (NoteStore s = new NoteStore(context)) {
       s.draft("Earlier partial", "en-US", 1);
@@ -378,7 +390,8 @@ public final class HushTests {
       assertTrue(reopened.recoverDraft());
       assertFalse(reopened.recoverDraft());
       assertEquals(1, reopened.list("").size());
-      assertEquals("Completed words", reopened.list("").get(0).text);
+      assertEquals("Edited words", reopened.list("").get(0).text);
+      assertEquals("Completed words", reopened.list("").get(0).originalText);
     }
   }
 
