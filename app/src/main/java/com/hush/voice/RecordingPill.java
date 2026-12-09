@@ -48,13 +48,13 @@ final class RecordingPill extends LinearLayout {
     addView(cancel, new LayoutParams(Ui.dp(context, 48), Ui.dp(context, 48)));
   }
 
-  void ready(String text, Runnable paste, Runnable pause, Runnable save) {
+  void ready(String text, Runnable paste, Runnable editAction, Runnable save, Runnable pause) {
     recording(false);
     label(text);
     label.setMaxWidth(Ui.dp(getContext(), 160));
-    label.setOnClickListener(v -> pause.run());
+    label.setOnClickListener(v -> editAction.run());
     label.setContentDescription("Edit transcript: " + text);
-    edit = Ui.button(getContext(), "✎", false, pause);
+    edit = Ui.button(getContext(), "✎", false, editAction);
     edit.setContentDescription("Edit transcript");
     edit.setPadding(0, 0, 0, 0);
     edit.setMinHeight(Ui.dp(getContext(), 48));

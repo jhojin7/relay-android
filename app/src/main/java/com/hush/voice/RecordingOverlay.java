@@ -28,6 +28,10 @@ final class RecordingOverlay implements DictationEngine.Listener {
   private final WindowManager.LayoutParams params;
   private boolean closed, terminal, capturing, resolving;
   private TranscriptDraft draft;
+  RecordingEditor editor;
+  private WindowManager.LayoutParams editorParams;
+  private Runnable pasteAttempt;
+  private Runnable pasteTimeout;
   private long readyAt;
   private int countdown;
   private final Runnable countdownTick =
@@ -112,6 +116,16 @@ final class RecordingOverlay implements DictationEngine.Listener {
     RelayAccessibilityService.State state = accessibility.state();
     if (state.keyboardVisible && state.keyboardTop >= 0)
       bottom = Math.max(bottom, metrics.getBounds().bottom - state.keyboardTop);
+    if (editor != null) {
+      WindowInsets insets = editor.getRootWindowInsets();
+      if (insets != null)
+        bottom = Math.max(bottom, insets.getInsets(WindowInsets.Type.ime()).bottom);
+      int y = bottom + Ui.dp(context, 12);
+      if (editorParams.y != y && editor.isAttachedToWindow()) {
+        editorParams.y = y;
+        windows.updateViewLayout(editor, editorParams);
+      }
+    }
     params.y = bottom + Ui.dp(context, 12);
     if (pill.isAttachedToWindow()) windows.updateViewLayout(pill, params);
   }
@@ -140,7 +154,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
   @Override
   public void ready(TranscriptDraft draft, boolean provisional) {
     if (closed || terminal) {
-      draft.resolve(draft.receivedText);
+      draft.resolve(draft.finalText());
       return;
     }
     if (this.draft != null) return;
@@ -150,69 +164,148 @@ final class RecordingOverlay implements DictationEngine.Listener {
     countdown = Prefs.countdownMillis(context);
     readyAt = SystemClock.elapsedRealtime();
     // Keep the target editor and its input connection focused throughout Ready.
-    pill.ready(draft.receivedText, this::confirm, this::beginEditing, this::saveWithoutPaste);
+    pill.ready(
+        draft.finalText(),
+        this::confirm,
+        this::beginEditing,
+        this::saveWithoutPaste,
+        this::pauseCountdown);
     if (countdown == 0) pill.pauseCountdown();
     else countdownTick.run();
   }
 
-  /** Issue #13 can replace this hook with its editor; pausing alone never resolves the draft. */
-  void beginEditing() {
-    if (closed || terminal || resolving || draft == null) return;
+  private void pauseCountdown() {
     countdown = 0;
     handler.removeCallbacks(countdownTick);
     pill.pauseCountdown();
   }
 
+  void beginEditing() {
+    if (closed || terminal || resolving || draft == null || editor != null) return;
+    pauseCountdown();
+    editor =
+        new RecordingEditor(
+            context,
+            draft.finalText(),
+            this::persistEdit,
+            this::confirm,
+            this::discard,
+            this::saveWithoutPaste);
+    editorParams =
+        new WindowManager.LayoutParams(
+            Math.min(
+                Ui.dp(context, 400),
+                windows.getCurrentWindowMetrics().getBounds().width() - Ui.dp(context, 24)),
+            -2,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT);
+    editorParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+    editorParams.softInputMode =
+        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE;
+    editorParams.setFitInsetsTypes(0);
+    editor.setOnApplyWindowInsetsListener(
+        (view, insets) -> {
+          view.post(this::position);
+          return insets;
+        });
+    windows.removeViewImmediate(pill);
+    windows.addView(editor, editorParams);
+    editor.input.requestFocus();
+    position();
+  }
+
+  private void persistEdit(String text) {
+    if (draft == null || closed || resolving) return;
+    try {
+      draft.edit(text);
+    } catch (RuntimeException failure) {
+      if (editor != null) editor.saveFailed();
+    }
+  }
+
+  private boolean persistEditor() {
+    if (editor == null) return true;
+    try {
+      draft.edit(editor.input.getText().toString());
+      return true;
+    } catch (RuntimeException failure) {
+      editor.saveFailed();
+      return false;
+    }
+  }
+
+  private void removeEditor() {
+    if (editor == null) return;
+    if (editor.isAttachedToWindow()) windows.removeViewImmediate(editor);
+    editor = null;
+    if (!closed && !pill.isAttachedToWindow()) windows.addView(pill, params);
+    position();
+  }
+
   void confirm() {
     if (closed || terminal || resolving || draft == null) return;
+    if (!persistEditor()) return;
     resolving = true; // Set BEFORE scheduling or dispatching: countdown and ✓ can race.
     handler.removeCallbacks(countdownTick);
     pill.resolving();
-    params.flags =
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
-    windows.updateViewLayout(pill, params);
+    boolean restoringEditor = editor != null;
+    long previousInput = accessibility.inputGeneration();
+    removeEditor();
     long invocation = generation;
-    long deadline = SystemClock.elapsedRealtime() + 750;
-    handler.post(
-        new Runnable() {
-          @Override
-          public void run() {
-            if (closed || invocation != generation) return;
-            boolean pasted = false;
-            try {
-              pasted = accessibility.paste(target, draft.receivedText);
-            } catch (RelayAccessibilityService.UncertainDispatch uncertainDispatch) {
-              // A dispatch may have reached the editor. Never retry or copy on an uncertain result.
-              resolveReady("Saved");
-              return;
-            }
-            if (pasted) {
+    // Focus and accessibility input-start callbacks drive restoration. A deadline handles
+    // missing/changed targets without polling or ever retaining the overlay connection.
+    pasteAttempt =
+        () -> {
+          if (closed || terminal || invocation != generation || draft == null) return;
+          if (restoringEditor && accessibility.inputGeneration() <= previousInput) return;
+          try {
+            if (accessibility.paste(target, draft.finalText())) {
+              stopWaitingForPaste();
               resolveReady("Pasted");
-              return;
             }
-            if (target != null
-                && RelayAccessibilityService.connected() == accessibility
-                && android.os.Build.VERSION.SDK_INT >= 33
-                && SystemClock.elapsedRealtime() < deadline) {
-              handler.postDelayed(this, 50);
-              return;
-            }
-            String message = "Copied";
-            try {
-              Prefs.copy(context, draft.receivedText);
-            } catch (RuntimeException clipboardUnavailable) {
-              message = "Saved · Couldn't copy";
-            }
-            resolveReady(message);
+          } catch (RelayAccessibilityService.UncertainDispatch uncertainDispatch) {
+            stopWaitingForPaste();
+            resolveReady("Saved");
           }
-        });
+        };
+    pasteTimeout =
+        () -> {
+          if (closed || terminal || invocation != generation || draft == null) return;
+          stopWaitingForPaste();
+          String message = "Copied";
+          try {
+            Prefs.copy(context, draft.finalText());
+          } catch (RuntimeException clipboardUnavailable) {
+            message = "Saved · Couldn't copy";
+          }
+          resolveReady(message);
+        };
+    accessibility.addInputListener(pasteAttempt);
+    handler.post(pasteAttempt);
+    handler.postDelayed(
+        pasteTimeout, target != null && android.os.Build.VERSION.SDK_INT >= 33 ? 1000 : 0);
+  }
+
+  private void stopWaitingForPaste() {
+    if (pasteAttempt != null) {
+      accessibility.removeInputListener(pasteAttempt);
+      handler.removeCallbacks(pasteAttempt);
+      pasteAttempt = null;
+    }
+    if (pasteTimeout != null) {
+      handler.removeCallbacks(pasteTimeout);
+      pasteTimeout = null;
+    }
   }
 
   void saveWithoutPaste() {
     if (closed || terminal || resolving || draft == null) return;
+    if (!persistEditor()) return;
     resolving = true;
     handler.removeCallbacks(countdownTick);
+    removeEditor();
     resolveReady("Saved");
   }
 
@@ -220,7 +313,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
     TranscriptDraft pending = draft;
     draft = null;
     try {
-      if (pending.resolve(pending.receivedText) <= 0 && !"Pasted".equals(message)) {
+      if (pending.resolve(pending.finalText()) <= 0 && !"Pasted".equals(message)) {
         finishBriefly("Recording is no longer pending");
         return;
       }
@@ -246,6 +339,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
   }
 
   private void finishBriefly(String message) {
+    removeEditor();
     terminal = true;
     capturing = false;
     handler.removeCallbacks(tick);
@@ -296,16 +390,26 @@ final class RecordingOverlay implements DictationEngine.Listener {
 
   void close() {
     if (closed) return;
+    stopWaitingForPaste();
     if (draft != null) {
+      if (editor != null) {
+        try {
+          draft.edit(editor.input.getText().toString());
+        } catch (RuntimeException failure) {
+          /* The prior durable correction remains recoverable. */
+        }
+      }
       TranscriptDraft pending = draft;
       draft = null;
       try {
-        pending.resolve(pending.receivedText);
+        pending.resolve(pending.finalText());
       } catch (RuntimeException failure) {
         /* Durable draft remains recoverable, without paste. */
       }
     }
     closed = true;
+    if (editor != null && editor.isAttachedToWindow()) windows.removeViewImmediate(editor);
+    editor = null;
     generation++;
     handler.removeCallbacksAndMessages(null);
     RelayAccessibilityService.removeListener(changes);

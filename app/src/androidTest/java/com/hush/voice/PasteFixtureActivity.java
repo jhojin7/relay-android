@@ -42,9 +42,10 @@ public final class PasteFixtureActivity extends Activity {
       second.requestFocus();
       return;
     }
-    first.setText("before  after");
+    first.setText("selection".equals(scenario) ? "before wrong after" : "before  after");
     first.requestFocus();
-    first.setSelection(7);
+    if ("selection".equals(scenario)) first.setSelection(7, 12);
+    else first.setSelection(7);
     first.postDelayed(
         () ->
             getSystemService(InputMethodManager.class)

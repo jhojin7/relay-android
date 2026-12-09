@@ -35,6 +35,39 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private volatile State state = new State(false, -1, false, false);
   private WindowManager overlay;
   private FloatingDictationButton floating;
+  private long inputGeneration;
+
+  long inputGeneration() {
+    return inputGeneration;
+  }
+
+  private final CopyOnWriteArraySet<Runnable> inputListeners = new CopyOnWriteArraySet<>();
+
+  void addInputListener(Runnable listener) {
+    inputListeners.add(listener);
+  }
+
+  void removeInputListener(Runnable listener) {
+    inputListeners.remove(listener);
+  }
+
+  private void inputChanged() {
+    for (Runnable listener : inputListeners) listener.run();
+  }
+
+  @Override
+  @android.annotation.TargetApi(33)
+  public android.accessibilityservice.InputMethod onCreateInputMethod() {
+    return new android.accessibilityservice.InputMethod(this) {
+      @Override
+      public void onStartInput(android.view.inputmethod.EditorInfo info, boolean restarting) {
+        super.onStartInput(info, restarting);
+        inputGeneration++;
+        handler.post(() -> inputChanged());
+      }
+    };
+  }
+
   private final Handler handler = new Handler(Looper.getMainLooper());
   private long refreshAt = Long.MAX_VALUE;
   private final Runnable refreshPending =
@@ -233,6 +266,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
       state = next;
       notifyListeners();
     }
+    inputChanged();
   }
 
   private AccessibilityNodeInfo focusedInput() {
@@ -279,11 +313,20 @@ public final class RelayAccessibilityService extends AccessibilityService {
     AccessibilityNodeInfo node = focusedInput();
     try {
       // Selection may have changed since the last subscribed focus/window event.
-      if (node == null || !node.refresh()) return null;
+      if (node == null || !node.refresh() || !windowFocused(node.getWindowId())) return null;
       return eligible(node, excludedPackage) ? new Field(node) : null;
     } finally {
       recycle(node);
     }
+  }
+
+  private boolean windowFocused(int id) {
+    boolean focused = false;
+    for (AccessibilityWindowInfo window : getWindows()) {
+      if (window.getId() == id && window.isFocused()) focused = true;
+      if (android.os.Build.VERSION.SDK_INT < 33) window.recycle();
+    }
+    return focused;
   }
 
   /** Checks the live editor, including selection, immediately before a single dispatch. */
@@ -298,6 +341,8 @@ public final class RelayAccessibilityService extends AccessibilityService {
     try {
       Field current = captureTarget(excludedPackage);
       if (!target.equals(current) || getInputMethod() == null) return false;
+      android.view.inputmethod.EditorInfo info = getInputMethod().getCurrentInputEditorInfo();
+      if (info == null || !target.packageName.equals(info.packageName)) return false;
       connection = getInputMethod().getCurrentInputConnection();
       if (connection == null) return false;
     } catch (RuntimeException beforeDispatch) {
