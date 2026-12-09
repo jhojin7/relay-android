@@ -117,8 +117,15 @@ public final class MainActivity extends Activity {
       page = 1;
       render();
       if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-          != PackageManager.PERMISSION_GRANTED)
-        requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 10);
+          != PackageManager.PERMISSION_GRANTED) {
+        if (Prefs.get(this).getBoolean("microphone_requested", false)
+            && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+          microphoneDenied();
+        } else {
+          Prefs.get(this).edit().putBoolean("microphone_requested", true).apply();
+          requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 10);
+        }
+      }
     }
   }
 
@@ -792,12 +799,25 @@ public final class MainActivity extends Activity {
   public void onRequestPermissionsResult(int req, String[] permissions, int[] result) {
     super.onRequestPermissionsResult(req, permissions, result);
     render();
-    if (result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED)
+    if (req != 10 || result.length == 0) return;
+    if (result[0] == PackageManager.PERMISSION_GRANTED)
       Toast.makeText(
               this,
               "Microphone allowed. Start Relay with the assistant shortcut.",
               Toast.LENGTH_LONG)
           .show();
+    else microphoneDenied();
+  }
+
+  private void microphoneDenied() {
+    new AlertDialog.Builder(this)
+        .setTitle("Microphone needed")
+        .setMessage("Allow microphone access in app settings to record with Relay.")
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Open app settings", (d, w) -> openSettings(new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:" + getPackageName()))))
+        .show();
   }
 
   private void note(NoteStore.Note n) {
