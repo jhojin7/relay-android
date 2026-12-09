@@ -251,7 +251,8 @@ final class CloudDictationEngine implements DictationController {
               return;
             }
             if (message != null) {
-              if (listener != null) listener.error(message, DictationEngine.Failure.CAPTURE_AUDIO_KEPT);
+              if (listener != null)
+                listener.error(message, DictationEngine.Failure.CAPTURE_AUDIO_KEPT);
               return;
             }
             uploading = true;
@@ -279,9 +280,10 @@ final class CloudDictationEngine implements DictationController {
 
                   public void failed(String message) {
                     uploading = false;
-                    if (!cancelled && listener != null) listener.error(
-                        message + " Audio is saved in Pending recordings.",
-                        DictationEngine.Failure.TRANSCRIPTION_AUDIO_KEPT);
+                    if (!cancelled && listener != null)
+                      listener.error(
+                          message + " Audio is saved in Pending recordings.",
+                          DictationEngine.Failure.TRANSCRIPTION_AUDIO_KEPT);
                   }
                 });
           });

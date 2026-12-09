@@ -20,13 +20,16 @@ public final class RecordingService extends Service {
   private long generation;
   private int latestStartId;
   private static final String STOP = "com.hush.voice.STOP_CAPTURE";
-  private final BroadcastReceiver screenOff = new BroadcastReceiver() {
-    @Override public void onReceive(Context context, Intent intent) {
-      if (overlay != null) overlay.stop();
-    }
-  };
+  private final BroadcastReceiver screenOff =
+      new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+          if (overlay != null) overlay.stop();
+        }
+      };
 
-  @Override public void onCreate() {
+  @Override
+  public void onCreate() {
     super.onCreate();
     registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED);
   }
@@ -68,9 +71,16 @@ public final class RecordingService extends Service {
         new Notification.Builder(this, "capture")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Relay recording")
-            .addAction(new Notification.Action.Builder(null, "Stop",
-                PendingIntent.getService(this, 1, new Intent(this, RecordingService.class).setAction(STOP),
-                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
+            .addAction(
+                new Notification.Action.Builder(
+                        null,
+                        "Stop",
+                        PendingIntent.getService(
+                            this,
+                            1,
+                            new Intent(this, RecordingService.class).setAction(STOP),
+                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                    .build())
             .setOngoing(true)
             .build();
     try {

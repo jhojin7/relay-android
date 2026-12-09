@@ -83,12 +83,17 @@ final class RecordingOverlay implements DictationEngine.Listener {
     int bottom =
         metrics
             .getWindowInsets()
-            .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars() | WindowInsets.Type.systemGestures())
+            .getInsetsIgnoringVisibility(
+                WindowInsets.Type.navigationBars() | WindowInsets.Type.systemGestures())
             .bottom;
     WindowInsets attached = pill.getRootWindowInsets();
     if (attached != null)
-      bottom = Math.max(bottom, attached.getInsetsIgnoringVisibility(
-          WindowInsets.Type.navigationBars() | WindowInsets.Type.systemGestures()).bottom);
+      bottom =
+          Math.max(
+              bottom,
+              attached.getInsetsIgnoringVisibility(
+                      WindowInsets.Type.navigationBars() | WindowInsets.Type.systemGestures())
+                  .bottom);
     RelayAccessibilityService.State state = accessibility.state();
     if (state.keyboardVisible && state.keyboardTop >= 0)
       bottom = Math.max(bottom, metrics.getBounds().bottom - state.keyboardTop);
@@ -143,8 +148,10 @@ final class RecordingOverlay implements DictationEngine.Listener {
   @Override
   public void error(String message, DictationEngine.Failure failure) {
     if (!closed && !terminal)
-      finishBriefly(failure == DictationEngine.Failure.TRANSCRIPTION_AUDIO_KEPT
-          ? "Transcription failed · Audio kept" : message);
+      finishBriefly(
+          failure == DictationEngine.Failure.TRANSCRIPTION_AUDIO_KEPT
+              ? "Transcription failed · Audio kept"
+              : message);
   }
 
   private void finishBriefly(String message) {
