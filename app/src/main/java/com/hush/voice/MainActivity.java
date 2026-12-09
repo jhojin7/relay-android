@@ -457,7 +457,7 @@ public final class MainActivity extends Activity {
         Ui.text(
             this,
             Prefs.language(this).equals("auto")
-                ? "Auto (cloud) / device language (Android)"
+                ? "Mixed Korean/English (cloud) / device language (Android)"
                 : Locale.forLanguageTag(Prefs.language(this)).getDisplayName(),
             14,
             Ui.MUTED));
@@ -722,7 +722,7 @@ public final class MainActivity extends Activity {
 
   private void language() {
     String[] names = {
-      "Auto",
+      "Mixed Korean/English (cloud) / device language (Android)",
       "Device language",
       "English (US)",
       "한국어",

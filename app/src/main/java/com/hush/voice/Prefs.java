@@ -11,7 +11,8 @@ final class Prefs {
   }
 
   static String language(Context c) {
-    return get(c).getString("language", Locale.getDefault().toLanguageTag());
+    // Preserve explicit choices; only cloud providers change the implicit default.
+    return get(c).getString("language", cloud(c) ? "auto" : Locale.getDefault().toLanguageTag());
   }
 
   static String provider(Context c) {
