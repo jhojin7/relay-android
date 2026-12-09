@@ -331,17 +331,25 @@ public final class CloudTests {
     SQLiteDatabase db =
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("hush.db"), null);
     db.execSQL(
-        "CREATE TABLE notes (id INTEGER PRIMARY KEY, created INTEGER, text TEXT, language TEXT,"
-            + " seconds INTEGER)");
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, text"
+            + " TEXT NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL)");
     db.execSQL(
-        "CREATE TABLE draft (id INTEGER PRIMARY KEY, text TEXT, language TEXT, seconds INTEGER)");
+        "CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, language TEXT"
+            + " NOT NULL, seconds INTEGER NOT NULL)");
     db.execSQL("INSERT INTO notes VALUES(7,1000,'Existing Hush transcript','en-US',5)");
+    db.execSQL("INSERT INTO draft VALUES(1,'Interrupted v1 draft','en-US',2)");
     db.setVersion(1);
     db.close();
     try (NoteStore s = new NoteStore(context)) {
+      assertEquals(4, s.getReadableDatabase().getVersion());
       assertEquals("Existing Hush transcript", s.list("").get(0).text);
+      assertNull(s.list("").get(0).originalText);
+      assertEquals(0, s.evaluationCount());
       assertEquals(7L, s.list("").get(0).id);
       assertTrue(s.pending().isEmpty());
+      assertTrue(s.recoverDraft());
+      assertEquals(2, s.list("").size());
+      assertEquals("Interrupted v1 draft", s.list("").get(0).text);
     }
   }
 
@@ -350,13 +358,15 @@ public final class CloudTests {
     SQLiteDatabase db =
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("hush.db"), null);
     db.execSQL(
-        "CREATE TABLE notes (id INTEGER PRIMARY KEY, created INTEGER, text TEXT, language TEXT,"
-            + " seconds INTEGER)");
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, text"
+            + " TEXT NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL)");
     db.execSQL(
-        "CREATE TABLE draft (id INTEGER PRIMARY KEY, text TEXT, language TEXT, seconds INTEGER)");
+        "CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, language TEXT"
+            + " NOT NULL, seconds INTEGER NOT NULL)");
     db.execSQL(
-        "CREATE TABLE pending (id TEXT PRIMARY KEY, created INTEGER, file TEXT, endpoint TEXT,"
-            + " model TEXT, language TEXT, seconds INTEGER, state TEXT)");
+        "CREATE TABLE pending (id TEXT PRIMARY KEY, created INTEGER NOT NULL, file TEXT NOT NULL,"
+            + " endpoint TEXT NOT NULL, model TEXT NOT NULL, language TEXT NOT NULL, seconds"
+            + " INTEGER NOT NULL, state TEXT NOT NULL)");
     db.execSQL("INSERT INTO notes VALUES(9,1000,'Relay transcript','ko-KR',5)");
     db.execSQL("INSERT INTO draft VALUES(1,'Interrupted draft','ko-KR',3)");
     db.execSQL(
@@ -365,7 +375,9 @@ public final class CloudTests {
     db.setVersion(2);
     db.close();
     try (NoteStore s = new NoteStore(context)) {
+      assertEquals(4, s.getReadableDatabase().getVersion());
       assertEquals("Relay transcript", s.list("").get(0).text);
+      assertNull(s.list("").get(0).originalText);
       assertEquals(9L, s.list("").get(0).id);
       assertEquals(0, s.evaluationCount());
       assertFalse(s.pending().get(0).retain);
@@ -382,13 +394,15 @@ public final class CloudTests {
     try (SQLiteDatabase db =
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("hush.db"), null)) {
       db.execSQL(
-          "CREATE TABLE notes (id INTEGER PRIMARY KEY, created INTEGER, text TEXT, language TEXT,"
-              + " seconds INTEGER)");
+          "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, text"
+              + " TEXT NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL)");
       db.execSQL(
-          "CREATE TABLE draft (id INTEGER PRIMARY KEY, text TEXT, language TEXT, seconds INTEGER)");
+          "CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, language"
+              + " TEXT NOT NULL, seconds INTEGER NOT NULL)");
       db.execSQL(
-          "CREATE TABLE pending (id TEXT PRIMARY KEY, created INTEGER, file TEXT, endpoint TEXT,"
-              + " model TEXT, language TEXT, seconds INTEGER, state TEXT, retain INTEGER NOT NULL"
+          "CREATE TABLE IF NOT EXISTS pending (id TEXT PRIMARY KEY, created INTEGER NOT NULL, file"
+              + " TEXT NOT NULL, endpoint TEXT NOT NULL, model TEXT NOT NULL, language TEXT NOT"
+              + " NULL, seconds INTEGER NOT NULL, state TEXT NOT NULL, retain INTEGER NOT NULL"
               + " DEFAULT 0, provider TEXT NOT NULL DEFAULT '')");
       db.execSQL(
           "CREATE TABLE evaluation (note_id INTEGER PRIMARY KEY, file TEXT NOT NULL, original_text"
