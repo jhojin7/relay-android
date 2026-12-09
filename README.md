@@ -4,11 +4,10 @@ Native Android speech-to-text app with local transcript history and a default-as
 
 ## Recording
 
-- **Home screen:** touch and hold **Hold to dictate**. Capture starts immediately in place. Release to stop and save/transcribe.
-- **Recorder:** tap to start continuous dictation, or hold its record control and release to finish. The screen-reader/keyboard activation of the home button opens this recorder.
+- **Notes:** search past transcripts, grouped by day. Tap a note to copy its final text; long-press for Edit, Share, or Delete. The editor also exports individual notes as TXT.
 - **Side button:** select Relay as the default digital assistant, then configure Samsung Settings → Advanced features → Side button → Long press → Digital assistant. Long-press opens the recorder and starts listening. A pause or Done ends capture. Android does not deliver the physical power-button release to ordinary apps.
 - Recordings are limited to 3 minutes. Cloud pause detection uses microphone levels; background noise may require tapping Done.
-- Search, edit, copy, share, and export transcripts as TXT. Automatic clipboard copying is optional.
+- Settings contains provider and language controls, shortcut setup, TXT export, and evaluation recording controls.
 
 ## Providers
 
@@ -19,7 +18,7 @@ Uses the phone's installed speech engine and selected language. On-device is the
 1. Settings → Change provider → Groq.
 2. Enter your own Groq API key.
 3. Choose `whisper-large-v3-turbo` or `whisper-large-v3`, or enter another transcription model ID supported by Groq.
-4. Save, then hold the home record button. On release, Relay uploads the recording and saves the returned text.
+4. Save, then start Relay with the assistant shortcut. When capture stops, Relay uploads the recording and saves the returned text.
 
 **This is speech-to-text, not text-to-speech.** A chat/completion model cannot be used as a transcription model just by entering its ID.
 
@@ -33,7 +32,7 @@ The language option **Auto** omits the language hint for cloud providers. Androi
 - Transcripts and recovery drafts are in app-private SQLite. Each new note keeps the received transcription and its final text. Interrupted completed drafts recover into Notes without copying or pasting. The current recorder resolves completed drafts immediately. Cloud and device-transfer backups are disabled. No analytics or ads.
 - API keys are encrypted with an Android Keystore AES-GCM key and authenticated to their exact endpoint URL. No plaintext keys are stored, shown in logs, or sent to another endpoint after a configuration change.
 - Cloud recording uses 16 kHz mono PCM WAV. Audio is uploaded **after capture stops**. HTTPS redirects are refused rather than forwarding credentials. API use follows the provider account's limits and billing.
-- By default, audio is deleted after the returned transcript is committed locally. Failed/interrupted recordings remain in **Pending recordings** for retry or deletion.
+- By default, audio is deleted after the returned transcript is committed locally. Failed/interrupted recordings appear in the row above Notes. Tap **Retry** to expand retry and delete controls. Retrying never pastes text.
 - Retry explicitly uses the current cloud provider/model settings, so a mistaken model or endpoint can be corrected without rerecording.
 - Dismissing a recorder stops microphone capture. A cloud request may finish after its UI closes. If Android kills the process, recoverable audio appears for manual retry on the next launch.
 - Explicit Discard deletes in-progress cloud audio and prevents upload. Once uploading begins, Discard is disabled; Close may dismiss the UI while the request finishes.

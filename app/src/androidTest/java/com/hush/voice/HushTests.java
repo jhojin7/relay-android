@@ -201,6 +201,38 @@ public final class HushTests {
     }
   }
 
+  public void testLegacyAutoCopyNeverCopiesResolvedDictation() {
+    MainActivity activity =
+        (MainActivity)
+            instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    instrumentation.waitForIdleSync();
+    Prefs.get(context).edit().putBoolean("copy", true).commit();
+    main(
+        () -> {
+          Prefs.copy(context, "Existing clipboard");
+          engine.start(false);
+          engine.stop();
+          fake.result("New dictation");
+          ClipboardManager clipboard = context.getSystemService(ClipboardManager.class);
+          assertEquals(
+              "Existing clipboard", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+          assertEquals(1, capture.saved);
+          Prefs.clearLegacyAutoCopy(context);
+          assertFalse(Prefs.get(context).contains("copy"));
+          activity.finish();
+        });
+  }
+
+  public void testFailedRecordingEligibilityExcludesCaptureAndUpload() {
+    for (String state : new String[] {"recording", "uploading", "draft", "ready", "failed"}) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "eligibility", 1L, "test.wav", Prefs.GROQ_URL, "model", "auto", 1, state);
+      assertEquals(state.equals("ready") || state.equals("failed"), MainActivity.isIdleFailure(p));
+    }
+  }
+
   public void testMultipleSpeechSegments() {
     main(
         () -> {
@@ -551,10 +583,14 @@ public final class HushTests {
     getInstrumentation().waitForIdleSync();
     main(
         () -> {
-          View shortcut = find(activity.getWindow().getDecorView(), "Shortcut");
-          assertNotNull(shortcut);
-          ((View) shortcut.getParent()).performClick();
-          assertNotNull(find(activity.getWindow().getDecorView(), "Shortcut"));
+          assertNull(find(activity.getWindow().getDecorView(), "Hold to dictate"));
+          assertNull(find(activity.getWindow().getDecorView(), "Shortcut"));
+          View settings = find(activity.getWindow().getDecorView(), "Settings");
+          assertNotNull(settings);
+          ((View) settings.getParent()).performClick();
+          assertNotNull(find(activity.getWindow().getDecorView(), "Side button"));
+          assertNotNull(find(activity.getWindow().getDecorView(), "Default assistant"));
+          assertNull(find(activity.getWindow().getDecorView(), "Copy transcript after saving"));
           activity.finish();
         });
   }
