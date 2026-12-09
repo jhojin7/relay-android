@@ -20,10 +20,18 @@ public final class MainActivity extends Activity {
   private NoteStore store;
   private int page = 0;
   private boolean failedExpanded;
+  private final List<AlertDialog> ownedDialogs = new ArrayList<>();
   private final BroadcastReceiver updates =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
-          if (root != null && !isFinishing()) render();
+          if (root == null || isFinishing()) return;
+          String action = i.getAction();
+          boolean dateChange =
+              Intent.ACTION_DATE_CHANGED.equals(action)
+                  || Intent.ACTION_TIME_CHANGED.equals(action)
+                  || Intent.ACTION_TIMEZONE_CHANGED.equals(action);
+          if (dateChange && page == 0) renderNotes();
+          else render();
         }
       };
 
@@ -397,20 +405,27 @@ public final class MainActivity extends Activity {
         .format(new Date(created));
   }
 
+  private void showOwnedDialog(AlertDialog dialog) {
+    ownedDialogs.add(dialog);
+    dialog.setOnDismissListener(d -> ownedDialogs.remove(dialog));
+    dialog.show();
+  }
+
   private void deleteNote(NoteStore.Note n) {
-    new AlertDialog.Builder(this)
-        .setTitle("Delete this note?")
-        .setMessage(
-            "This permanently deletes the local transcript and any saved evaluation audio and"
-                + " original transcription.")
-        .setNegativeButton("Keep", null)
-        .setPositiveButton(
-            "Delete",
-            (d, w) -> {
-              store.delete(n.id);
-              render();
-            })
-        .show();
+    showOwnedDialog(
+        new AlertDialog.Builder(this)
+            .setTitle("Delete this note?")
+            .setMessage(
+                "This permanently deletes the local transcript and any saved evaluation audio and"
+                    + " original transcription.")
+            .setNegativeButton("Keep", null)
+            .setPositiveButton(
+                "Delete",
+                (d, w) -> {
+                  store.delete(n.id);
+                  render();
+                })
+            .create());
   }
 
   private boolean isAssistant() {
@@ -695,23 +710,28 @@ public final class MainActivity extends Activity {
     return (p.state.equals("failed") || p.state.equals("ready")) && !CloudJobs.busy(p.id);
   }
 
+  private void updateFailedSummary(TextView summary, String label) {
+    summary.setText(label + (failedExpanded ? " · Hide" : " · Show"));
+    summary.setStateDescription(failedExpanded ? "Expanded" : "Collapsed");
+  }
+
   private void pendingRecordings() {
     List<NoteStore.Pending> pending = store.pending();
     pending.removeIf(p -> !isIdleFailure(p));
     if (pending.isEmpty()) return;
     LinearLayout details = Ui.column(this);
-    TextView summary =
-        Ui.button(
-            this,
-            pending.size()
-                + (pending.size() == 1
-                    ? " recording didn't upload · Show"
-                    : " recordings didn't upload · Show"),
-            false,
-            () -> {
-              failedExpanded = !failedExpanded;
-              details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
-            });
+    String summaryLabel =
+        pending.size()
+            + (pending.size() == 1 ? " recording didn't upload" : " recordings didn't upload");
+    TextView summary = Ui.button(this, "", false, () -> {});
+    updateFailedSummary(summary, summaryLabel);
+    summary.setOnClickListener(
+        v -> {
+          v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+          failedExpanded = !failedExpanded;
+          details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
+          updateFailedSummary(summary, summaryLabel);
+        });
     body.addView(summary);
     Ui.gap(body, 10);
     details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
@@ -741,20 +761,21 @@ public final class MainActivity extends Activity {
               false,
               () -> {
                 if (CloudJobs.busy(p.id)) return;
-                new AlertDialog.Builder(this)
-                    .setTitle("Delete this recording?")
-                    .setMessage(
-                        "This permanently deletes the audio. It cannot be retried afterward.")
-                    .setNegativeButton("Keep", null)
-                    .setPositiveButton(
-                        "Delete",
-                        (d, w) -> {
-                          if (!isIdleFailure(p)) return;
-                          new File(CloudJobs.directory(this), p.file).delete();
-                          store.removePending(p.id);
-                          render();
-                        })
-                    .show();
+                showOwnedDialog(
+                    new AlertDialog.Builder(this)
+                        .setTitle("Delete this recording?")
+                        .setMessage(
+                            "This permanently deletes the audio. It cannot be retried afterward.")
+                        .setNegativeButton("Keep", null)
+                        .setPositiveButton(
+                            "Delete",
+                            (d, w) -> {
+                              if (!isIdleFailure(p)) return;
+                              new File(CloudJobs.directory(this), p.file).delete();
+                              store.removePending(p.id);
+                              render();
+                            })
+                        .create());
               });
       delete.setEnabled(!CloudJobs.busy(p.id) && !p.state.equals("recording"));
       actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
@@ -812,23 +833,20 @@ public final class MainActivity extends Activity {
   }
 
   static String settingsLanguageLabel(String tag) {
-    return "auto".equals(tag)
-        ? "Mixed Korean/English (cloud) / device language (Android)"
-        : Locale.forLanguageTag(tag).getDisplayName(Locale.getDefault());
+    return switch (tag) {
+      case "auto" -> "Mixed Korean/English (cloud) / device language (Android)";
+      case "en-US" -> "English (US)";
+      case "ko-KR" -> "한국어";
+      case "ja-JP" -> "日本語";
+      case "es-ES" -> "Español";
+      case "fr-FR" -> "Français";
+      case "de-DE" -> "Deutsch";
+      case "zh-CN" -> "中文 (简体)";
+      default -> Locale.forLanguageTag(tag).getDisplayName(Locale.getDefault());
+    };
   }
 
   private void language() {
-    String[] names = {
-      "Mixed Korean/English (cloud) / device language (Android)",
-      "Device language",
-      "English (US)",
-      "한국어",
-      "日本語",
-      "Español",
-      "Français",
-      "Deutsch",
-      "中文 (简体)"
-    };
     String[] tags = {
       "auto",
       Locale.getDefault().toLanguageTag(),
@@ -840,6 +858,9 @@ public final class MainActivity extends Activity {
       "de-DE",
       "zh-CN"
     };
+    String[] names = new String[tags.length];
+    for (int i = 0; i < tags.length; i++) names[i] = settingsLanguageLabel(tags[i]);
+    names[1] = "Device language (" + settingsLanguageLabel(tags[1]) + ")";
     new AlertDialog.Builder(this)
         .setTitle("Dictation language")
         .setItems(
@@ -916,18 +937,19 @@ public final class MainActivity extends Activity {
   }
 
   private void microphoneDenied() {
-    new AlertDialog.Builder(this)
-        .setTitle("Microphone needed")
-        .setMessage("Allow microphone access in app settings to record with Relay.")
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton(
-            "Open app settings",
-            (d, w) ->
-                openSettings(
-                    new Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        android.net.Uri.parse("package:" + getPackageName()))))
-        .show();
+    showOwnedDialog(
+        new AlertDialog.Builder(this)
+            .setTitle("Microphone needed")
+            .setMessage("Allow microphone access in app settings to record with Relay.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(
+                "Open app settings",
+                (d, w) ->
+                    openSettings(
+                        new Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + getPackageName()))))
+            .create());
   }
 
   private void note(NoteStore.Note n) {
@@ -1121,6 +1143,8 @@ public final class MainActivity extends Activity {
       unregisterReceiver(updates);
       updatesRegistered = false;
     }
+    for (AlertDialog dialog : new ArrayList<>(ownedDialogs)) dialog.dismiss();
+    ownedDialogs.clear();
     store.close();
     super.onDestroy();
   }
