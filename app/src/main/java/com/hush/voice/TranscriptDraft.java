@@ -12,6 +12,7 @@ public final class TranscriptDraft {
     this.context = context.getApplicationContext();
     this.id = id;
     receivedText = text;
+    NoteStore.liveDrafts.add(id);
   }
 
   /**
@@ -24,6 +25,8 @@ public final class TranscriptDraft {
         long noteId = store.resolveDraft(id, finalText, false);
         if (noteId > 0) CloudJobs.changed(context);
         return noteId;
+      } finally {
+        NoteStore.liveDrafts.remove(id);
       }
     }
   }
@@ -34,6 +37,8 @@ public final class TranscriptDraft {
       try (NoteStore store = new NoteStore(context)) {
         store.resolveDraft(id, null, true);
         CloudJobs.changed(context);
+      } finally {
+        NoteStore.liveDrafts.remove(id);
       }
     }
   }

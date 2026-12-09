@@ -327,6 +327,29 @@ public final class HushTests {
     }
   }
 
+  public void testFailedResolveRecoversInSameProcess() {
+    try (NoteStore s = new NoteStore(context)) {
+      s.draft("Earlier partial", "en-US", 1);
+      TranscriptDraft draft = s.prepareDraft("Completed words", "en-US", 2);
+      s.getWritableDatabase()
+          .execSQL(
+              "CREATE TRIGGER fail_note BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'Synthetic"
+                  + " failure'); END");
+      try {
+        draft.resolve("Edited words");
+        throw new AssertionError("Expected commit failure");
+      } catch (android.database.sqlite.SQLiteException expected) {
+      }
+      s.getWritableDatabase().execSQL("DROP TRIGGER fail_note");
+    }
+    try (NoteStore reopened = new NoteStore(context)) {
+      assertTrue(reopened.recoverDraft());
+      assertFalse(reopened.recoverDraft());
+      assertEquals(1, reopened.list("").size());
+      assertEquals("Completed words", reopened.list("").get(0).text);
+    }
+  }
+
   public void testResolvedDraftSavesReceivedAndFinalTextOnce() {
     try (NoteStore s = new NoteStore(context)) {
       TranscriptDraft draft = s.prepareDraft("Received words", "en-US", 4);

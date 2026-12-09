@@ -9,6 +9,7 @@ import java.util.*;
 public final class NoteStore extends SQLiteOpenHelper {
   private final Context context;
   static final Object STORAGE_LOCK = new Object();
+  static final Set<String> liveDrafts = java.util.concurrent.ConcurrentHashMap.newKeySet();
   private static final String PROCESS = UUID.randomUUID().toString();
 
   public static final class Note {
@@ -348,11 +349,11 @@ public final class NoteStore extends SQLiteOpenHelper {
       }
       List<TranscriptDraft> interrupted = new ArrayList<>();
       try (Cursor c =
-          getReadableDatabase()
-              .rawQuery(
-                  "SELECT id,text FROM transcript_drafts WHERE owner<>?", new String[] {PROCESS})) {
-        while (c.moveToNext())
-          interrupted.add(new TranscriptDraft(context, c.getString(0), c.getString(1)));
+          getReadableDatabase().rawQuery("SELECT id,text,owner FROM transcript_drafts", null)) {
+        while (c.moveToNext()) {
+          if (!PROCESS.equals(c.getString(2)) || !liveDrafts.contains(c.getString(0)))
+            interrupted.add(new TranscriptDraft(context, c.getString(0), c.getString(1)));
+        }
       }
       for (TranscriptDraft draft : interrupted) {
         if (draft.resolve(draft.receivedText) > 0) recovered = true;
