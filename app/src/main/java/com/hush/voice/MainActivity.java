@@ -588,8 +588,22 @@ public final class MainActivity extends Activity {
     List<NoteStore.Pending> pending = store.pending();
     pending.removeIf(p -> p.state.equals("draft"));
     if (pending.isEmpty()) return;
-    body.addView(Ui.bold(this, "Pending recordings", 19, Ui.onSurface(this)));
+    LinearLayout details = Ui.column(this);
+    TextView summary =
+        Ui.button(
+            this,
+            pending.size()
+                + (pending.size() == 1
+                    ? " recording didn't upload · Retry"
+                    : " recordings didn't upload · Retry"),
+            false,
+            () ->
+                details.setVisibility(
+                    details.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+    body.addView(summary);
     Ui.gap(body, 10);
+    details.setVisibility(View.GONE);
+    body.addView(details);
     for (NoteStore.Pending p : pending) {
       LinearLayout item = card();
       item.addView(
@@ -622,8 +636,8 @@ public final class MainActivity extends Activity {
       delete.setEnabled(!CloudJobs.busy(p.id) && !p.state.equals("recording"));
       actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
       item.addView(actions);
-      body.addView(item);
-      Ui.gap(body, 10);
+      details.addView(item);
+      Ui.gap(details, 10);
     }
     Ui.gap(body, 16);
   }
