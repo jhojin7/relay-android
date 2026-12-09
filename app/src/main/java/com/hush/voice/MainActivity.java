@@ -472,7 +472,7 @@ public final class MainActivity extends Activity {
     Ui.gap(dict, 20);
     dict.addView(Ui.bold(this, "Language", 16, Ui.onSurface(this)));
     Ui.gap(dict, 6);
-    dict.addView(Ui.text(this, Prefs.languageLabel(Prefs.language(this)), 14, Ui.muted(this)));
+    dict.addView(Ui.text(this, settingsLanguageLabel(Prefs.language(this)), 14, Ui.muted(this)));
     Ui.gap(dict, 10);
     dict.addView(Ui.button(this, "Change language", false, this::language));
     if (Prefs.offline(this)) {
@@ -709,6 +709,12 @@ public final class MainActivity extends Activity {
           }
         });
     render();
+  }
+
+  static String settingsLanguageLabel(String tag) {
+    return "auto".equals(tag)
+        ? "Mixed Korean/English (cloud) / device language (Android)"
+        : Locale.forLanguageTag(tag).getDisplayName(Locale.getDefault());
   }
 
   private void language() {
