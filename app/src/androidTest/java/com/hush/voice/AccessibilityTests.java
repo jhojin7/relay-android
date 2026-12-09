@@ -133,6 +133,7 @@ public final class AccessibilityTests {
         });
     await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
     assertFalse(RelayAccessibilityService.connected().state().eligibleFieldFocused);
+    i.runOnMainSync(() -> assertNull(RelayAccessibilityService.connected().captureTarget()));
     i.runOnMainSync(
         () -> {
           service = RelayAccessibilityService.connected();
@@ -163,6 +164,26 @@ public final class AccessibilityTests {
                 .hideSoftInputFromWindow(activity.second.getWindowToken(), 0));
     await(() -> !RelayAccessibilityService.connected().state().keyboardVisible);
     assertTrue(RelayAccessibilityService.connected().state().eligibleFieldFocused);
+    java.util.concurrent.atomic.AtomicInteger notifications =
+        new java.util.concurrent.atomic.AtomicInteger();
+    RelayAccessibilityService.Listener listener = notifications::incrementAndGet;
+    RelayAccessibilityService.addListener(listener);
+    try {
+      i.runOnMainSync(
+          () -> {
+            for (int count = 0; count < 100; count++) {
+              android.view.accessibility.AccessibilityEvent event =
+                  android.view.accessibility.AccessibilityEvent.obtain(
+                      android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
+              service.onAccessibilityEvent(event);
+              event.recycle();
+            }
+          });
+      Thread.sleep(300);
+      assertTrue(notifications.get() == 0);
+    } finally {
+      RelayAccessibilityService.removeListener(listener);
+    }
     i.runOnMainSync(() -> activity.password.requestFocus());
     await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused == false);
     for (android.widget.EditText secret :
