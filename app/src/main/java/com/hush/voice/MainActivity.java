@@ -318,7 +318,7 @@ public final class MainActivity extends Activity {
       tile.setOnClickListener(
           v -> {
             Prefs.copy(this, n.text);
-            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
           });
       tile.setOnLongClickListener(
           v -> {
@@ -868,7 +868,7 @@ public final class MainActivity extends Activity {
             false,
             () -> {
               Prefs.copy(this, edit.getText().toString());
-              Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+              if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
             }),
         new LinearLayout.LayoutParams(0, -2, 1));
     tools.addView(

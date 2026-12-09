@@ -139,7 +139,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
               String text = transcript.getText().toString();
               if (!text.trim().isEmpty()) {
                 Prefs.copy(c, text);
-                Toast.makeText(c, "Copied", Toast.LENGTH_SHORT).show();
+                if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(c, "Copied", Toast.LENGTH_SHORT).show();
               }
             });
     tools.addView(copy, new LayoutParams(0, -2, 1));
