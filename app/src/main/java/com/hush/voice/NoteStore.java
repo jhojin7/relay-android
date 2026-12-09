@@ -24,7 +24,7 @@ public final class NoteStore extends SQLiteOpenHelper {
   }
 
   public NoteStore(Context c) {
-    super(c.getApplicationContext(), "hush.db", null, 3);
+    super(c.getApplicationContext(), "hush.db", null, 4);
     context = c.getApplicationContext();
   }
 
@@ -32,12 +32,14 @@ public final class NoteStore extends SQLiteOpenHelper {
   public void onCreate(SQLiteDatabase db) {
     db.execSQL(
         "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, text"
-            + " TEXT NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL)");
+            + " TEXT NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL, original_text"
+            + " TEXT)");
     db.execSQL(
         "CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, language TEXT"
             + " NOT NULL, seconds INTEGER NOT NULL)");
     createPending(db);
     createEvaluation(db);
+    createTranscriptDrafts(db);
   }
 
   private static void createPending(SQLiteDatabase db) {
@@ -54,6 +56,13 @@ public final class NoteStore extends SQLiteOpenHelper {
             + " original_text TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL)");
   }
 
+  private static void createTranscriptDrafts(SQLiteDatabase db) {
+    db.execSQL(
+        "CREATE TABLE transcript_drafts (id TEXT PRIMARY KEY, created INTEGER NOT NULL, text TEXT"
+            + " NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL, pending_id TEXT UNIQUE,"
+            + " owner TEXT NOT NULL)");
+  }
+
   @Override
   public void onUpgrade(SQLiteDatabase db, int from, int to) {
     if (from < 2) createPending(db);
@@ -63,6 +72,10 @@ public final class NoteStore extends SQLiteOpenHelper {
         db.execSQL("ALTER TABLE pending ADD COLUMN provider TEXT NOT NULL DEFAULT ''");
       }
       createEvaluation(db);
+    }
+    if (from < 4) {
+      db.execSQL("ALTER TABLE notes ADD COLUMN original_text TEXT");
+      createTranscriptDrafts(db);
     }
   }
 

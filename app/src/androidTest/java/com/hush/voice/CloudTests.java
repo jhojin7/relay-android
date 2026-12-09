@@ -376,6 +376,69 @@ public final class CloudTests {
     assertTrue(audio.exists());
   }
 
+  public void testVersionThreeUpgradePreservesAllData() throws Exception {
+    File audio = wave("v3.wav");
+    try (SQLiteDatabase db =
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("hush.db"), null)) {
+      db.execSQL(
+          "CREATE TABLE notes (id INTEGER PRIMARY KEY, created INTEGER, text TEXT, language TEXT,"
+              + " seconds INTEGER)");
+      db.execSQL(
+          "CREATE TABLE draft (id INTEGER PRIMARY KEY, text TEXT, language TEXT, seconds INTEGER)");
+      db.execSQL(
+          "CREATE TABLE pending (id TEXT PRIMARY KEY, created INTEGER, file TEXT, endpoint TEXT,"
+              + " model TEXT, language TEXT, seconds INTEGER, state TEXT, retain INTEGER NOT NULL"
+              + " DEFAULT 0, provider TEXT NOT NULL DEFAULT '')");
+      db.execSQL(
+          "CREATE TABLE evaluation (note_id INTEGER PRIMARY KEY, file TEXT NOT NULL, original_text"
+              + " TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL)");
+      db.execSQL("INSERT INTO notes VALUES(9,1000,'Edited transcript','ko-KR',5)");
+      db.execSQL("INSERT INTO draft VALUES(1,'Interrupted draft','en-US',3)");
+      db.execSQL(
+          "INSERT INTO pending"
+              + " VALUES('legacy',2000,'v3.wav',?,'model','ko-KR',1,'failed',1,'groq')",
+          new Object[] {Prefs.GROQ_URL});
+      db.execSQL(
+          "INSERT INTO evaluation VALUES(9,'retained.wav','Received transcript','groq','model')");
+      db.setVersion(3);
+    }
+    try (NoteStore s = new NoteStore(context)) {
+      assertEquals(4, s.getReadableDatabase().getVersion());
+      assertEquals(9L, s.list("").get(0).id);
+      assertEquals("Edited transcript", s.list("").get(0).text);
+      assertEquals(1000L, s.list("").get(0).created);
+      assertEquals("ko-KR", s.list("").get(0).language);
+      assertEquals(5, s.list("").get(0).seconds);
+      try (android.database.Cursor c =
+          s.getReadableDatabase().rawQuery("SELECT original_text FROM notes WHERE id=9", null)) {
+        assertTrue(c.moveToFirst());
+        assertNull(c.getString(0));
+      }
+      NoteStore.Pending p = s.pending().get(0);
+      assertEquals("legacy", p.id);
+      assertEquals(2000L, p.created);
+      assertEquals("v3.wav", p.file);
+      assertEquals(Prefs.GROQ_URL, p.endpoint);
+      assertEquals("model", p.model);
+      assertEquals("ko-KR", p.language);
+      assertEquals(1, p.seconds);
+      assertEquals("failed", p.state);
+      assertTrue(p.retain);
+      assertEquals("groq", p.provider);
+      try (android.database.Cursor c =
+          s.getReadableDatabase().rawQuery("SELECT * FROM evaluation WHERE note_id=9", null)) {
+        assertTrue(c.moveToFirst());
+        assertEquals("retained.wav", c.getString(1));
+        assertEquals("Received transcript", c.getString(2));
+        assertEquals("groq", c.getString(3));
+        assertEquals("model", c.getString(4));
+      }
+      assertTrue(s.recoverDraft());
+      assertEquals(2, s.list("").size());
+    }
+    assertTrue(audio.exists());
+  }
+
   private void transcribePending(NoteStore.Pending pending, int status, String body)
       throws Exception {
     CountDownLatch completed = new CountDownLatch(1);
