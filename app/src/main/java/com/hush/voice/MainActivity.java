@@ -585,9 +585,13 @@ public final class MainActivity extends Activity {
         });
   }
 
+  static boolean isIdleFailure(NoteStore.Pending p) {
+    return (p.state.equals("failed") || p.state.equals("ready")) && !CloudJobs.busy(p.id);
+  }
+
   private void pendingRecordings() {
     List<NoteStore.Pending> pending = store.pending();
-    pending.removeIf(p -> p.state.equals("draft"));
+    pending.removeIf(p -> !isIdleFailure(p));
     if (pending.isEmpty()) return;
     LinearLayout details = Ui.column(this);
     TextView summary =

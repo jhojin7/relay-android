@@ -215,6 +215,14 @@ public final class HushTests {
     });
   }
 
+  public void testFailedRecordingEligibilityExcludesCaptureAndUpload() {
+    for (String state : new String[] {"recording", "uploading", "draft", "ready", "failed"}) {
+      NoteStore.Pending p = new NoteStore.Pending("eligibility", 1L, "test.wav", Prefs.GROQ_URL,
+          "model", "auto", 1, state);
+      assertEquals(state.equals("ready") || state.equals("failed"), MainActivity.isIdleFailure(p));
+    }
+  }
+
   public void testMultipleSpeechSegments() {
     main(
         () -> {
