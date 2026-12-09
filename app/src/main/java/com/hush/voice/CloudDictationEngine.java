@@ -38,6 +38,7 @@ final class CloudDictationEngine implements DictationController {
   private String provider;
   private boolean retain;
   private long begun;
+  private volatile String pendingId;
 
   CloudDictationEngine(Context c, DictationEngine.Listener l) {
     this(c, l, nativeAudio(c.getApplicationContext()), new CloudClient());
@@ -141,6 +142,7 @@ final class CloudDictationEngine implements DictationController {
   private void captureAudio(boolean pauseToSave) {
     long created = System.currentTimeMillis();
     String id = UUID.randomUUID().toString(), filename = id + ".wav";
+    pendingId = id;
     File audio = new File(CloudJobs.directory(context), filename);
     int seconds = 0;
     String problem = null;
@@ -263,7 +265,9 @@ final class CloudDictationEngine implements DictationController {
                   @Override
                   public void ready(TranscriptDraft draft) {
                     uploading = false;
-                    if (listener != null) listener.ready(draft, false);
+                    if (cancelled) {
+                      if (draft != null) draft.discard();
+                    } else if (listener != null) listener.ready(draft, false);
                     else CloudJobs.Result.super.ready(draft);
                   }
 
@@ -299,8 +303,16 @@ final class CloudDictationEngine implements DictationController {
 
   @Override
   public void cancel() {
-    if (uploading) return;
     cancelled = true;
+    if (uploading && pendingId != null) {
+      synchronized (NoteStore.STORAGE_LOCK) {
+        try (NoteStore store = new NoteStore(context)) {
+          store.removePending(pendingId);
+          new File(CloudJobs.directory(context), pendingId + ".wav").delete();
+        }
+      }
+      CloudJobs.changed(context);
+    }
     stopRequested = true;
     AudioSource current = source;
     if (current != null) current.stop();
@@ -320,6 +332,6 @@ final class CloudDictationEngine implements DictationController {
   }
 
   private void error(String s) {
-    if (listener != null) listener.error(s);
+    if (!cancelled && listener != null) listener.error(s);
   }
 }

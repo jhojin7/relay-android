@@ -945,6 +945,34 @@ public final class CloudTests {
     }
   }
 
+  public void testCancelDuringUploadDeletesAudioAndSavesNothing() throws Exception {
+    groq();
+    Audio audio = new Audio();
+    Http http = new Http(200, "{\"text\":\"Cancelled words\"}");
+    http.wait = 1500;
+    HushTests.Capture listener = new HushTests.Capture();
+    CloudDictationEngine[] engine = new CloudDictationEngine[1];
+    main(
+        () -> {
+          engine[0] =
+              new CloudDictationEngine(
+                  context, listener, () -> audio, new CloudClient(url -> http));
+          engine[0].start(false);
+        });
+    audio.waitForFrames();
+    main(engine[0]::stop);
+    await(CloudJobs::any);
+    main(engine[0]::cancel);
+    await(() -> !CloudJobs.any());
+    instrumentation.waitForIdleSync();
+    main(engine[0]::close);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").isEmpty());
+      assertTrue(store.pending().isEmpty());
+    }
+    assertEquals(0, CloudJobs.directory(context).listFiles().length);
+  }
+
   public void testCloudCaptureStopsAndSavesTranscript() throws Exception {
     groq();
     Audio audio = new Audio();
