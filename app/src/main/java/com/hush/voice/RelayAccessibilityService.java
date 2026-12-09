@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.Display;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -140,8 +141,21 @@ public final class RelayAccessibilityService extends AccessibilityService {
   }
 
   private boolean eligible(AccessibilityNodeInfo node) {
-    return node != null && node.isEditable() && !node.isPassword()
+    return node != null && node.isEditable() && !password(node)
         && node.getPackageName() != null && !ownPackage.test(node.getPackageName());
+  }
+
+  static boolean password(AccessibilityNodeInfo node) {
+    if (node.isPassword()) return true;
+    int type = node.getInputType();
+    int inputClass = type & InputType.TYPE_MASK_CLASS;
+    int variation = type & InputType.TYPE_MASK_VARIATION;
+    return (inputClass == InputType.TYPE_CLASS_TEXT
+        && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+            || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+        || (inputClass == InputType.TYPE_CLASS_NUMBER
+            && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
   }
 
   /** Capture only at explicit dictation invocation; never retained by continuous state. */

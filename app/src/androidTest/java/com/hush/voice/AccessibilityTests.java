@@ -123,6 +123,13 @@ public final class AccessibilityTests {
     assertTrue(RelayAccessibilityService.connected().state().eligibleFieldFocused);
     i.runOnMainSync(() -> activity.password.requestFocus());
     await(() -> RelayAccessibilityService.connected() .state().eligibleFieldFocused == false);
+    for (android.widget.EditText secret : new android.widget.EditText[] {activity.visiblePassword, activity.numericPassword}) {
+      i.runOnMainSync(() -> { activity.second.requestFocus(); });
+      await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+      i.runOnMainSync(() -> secret.requestFocus());
+      await(() -> !RelayAccessibilityService.connected().state().eligibleFieldFocused);
+      i.runOnMainSync(() -> assertNull(RelayAccessibilityService.connected().captureTarget()));
+    }
     i.runOnMainSync(() -> activity.finish());
     i.waitForIdleSync();
     // Exercise the lifecycle gap independently of Android's usually immediate reconnect.
