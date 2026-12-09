@@ -15,9 +15,17 @@ final class CloudJobs {
 
     /** Existing retry callers resolve immediately; a pill can hold this durable result. */
     default void ready(TranscriptDraft draft) {
-      long id = draft.resolveImmediately();
-      if (id > 0) complete(draft.receivedText, id);
-      else failed("Recording is no longer pending.");
+      long id;
+      try {
+        id = draft.resolve(draft.receivedText);
+      } catch (RuntimeException e) {
+        failed("Couldn't save the transcription. Audio is kept locally.");
+        return;
+      }
+      if (id > 0) {
+        draft.copyIfEnabled();
+        complete(draft.receivedText, id);
+      } else failed("Recording is no longer pending.");
     }
   }
 
@@ -87,20 +95,18 @@ final class CloudJobs {
           }
           String message = error;
           TranscriptDraft result = draft;
-          new Handler(Looper.getMainLooper())
-              .post(
-                  () -> {
-                    try {
-                      if (message != null) callback.failed(message);
-                      else if (result != null) callback.ready(result);
-                      else callback.failed("Recording is no longer pending.");
-                    } catch (RuntimeException e) {
-                      callback.failed("Couldn't save the transcription. Audio is kept locally.");
-                    } finally {
-                      changed(app);
-                    }
-                  });
+          new Handler(Looper.getMainLooper()).post(() -> deliver(app, callback, result, message));
         });
+  }
+
+  static void deliver(Context app, Result callback, TranscriptDraft result, String message) {
+    try {
+      if (message != null) callback.failed(message);
+      else if (result != null) callback.ready(result);
+      else callback.failed("Recording is no longer pending.");
+    } finally {
+      changed(app);
+    }
   }
 
   static void recover(Context c) {

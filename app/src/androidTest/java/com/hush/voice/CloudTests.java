@@ -626,6 +626,66 @@ public final class CloudTests {
     }
   }
 
+  public void testSuccessfulCommitDoesNotReportCallbackFailureAsStorageFailure() {
+    TranscriptDraft draft;
+    try (NoteStore store = new NoteStore(context)) {
+      draft = store.prepareDraft("Committed text", "en-US", 1);
+    }
+    int[] callbacks = {0, 0};
+    CloudJobs.Result callback =
+        new CloudJobs.Result() {
+          public void complete(String text, long id) {
+            callbacks[0]++;
+            throw new IllegalStateException("Synthetic render failure");
+          }
+
+          public void failed(String message) {
+            callbacks[1]++;
+          }
+        };
+    try {
+      CloudJobs.deliver(context, callback, draft, null);
+      throw new AssertionError("Expected callback failure");
+    } catch (IllegalStateException expected) {
+      assertEquals("Synthetic render failure", expected.getMessage());
+    }
+    assertEquals(1, callbacks[0]);
+    assertEquals(0, callbacks[1]);
+    try (NoteStore store = new NoteStore(context)) {
+      assertEquals(1, store.list("").size());
+    }
+  }
+
+  public void testCloudCommitFailureReportsOnceAndRemainsRecoverable() {
+    try (NoteStore store = new NoteStore(context)) {
+      TranscriptDraft draft = store.prepareDraft("Recoverable text", "en-US", 1);
+      store
+          .getWritableDatabase()
+          .execSQL(
+              "CREATE TRIGGER fail_note BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'Synthetic"
+                  + " failure'); END");
+      int[] callbacks = {0, 0};
+      CloudJobs.deliver(
+          context,
+          new CloudJobs.Result() {
+            public void complete(String text, long id) {
+              callbacks[0]++;
+            }
+
+            public void failed(String message) {
+              callbacks[1]++;
+              assertEquals("Couldn't save the transcription. Audio is kept locally.", message);
+            }
+          },
+          draft,
+          null);
+      assertEquals(0, callbacks[0]);
+      assertEquals(1, callbacks[1]);
+      store.getWritableDatabase().execSQL("DROP TRIGGER fail_note");
+      assertTrue(store.recoverDraft());
+    }
+  }
+
   public void testCloudDraftDiscardDeletesEvenRetainedAudio() throws Exception {
     File audio = wave("discard-draft.wav");
     try (NoteStore s = new NoteStore(context)) {
