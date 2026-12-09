@@ -20,9 +20,17 @@ final class DictationEngine implements RecognitionListener, DictationController 
 
     /** Override to hold the durable result for editing, then resolve or discard it. */
     default void ready(TranscriptDraft draft, boolean provisional) {
-      long id = draft.resolveImmediately();
-      if (id > 0) saved(draft.receivedText, id, provisional);
-      else error("Recording is no longer pending.");
+      long id;
+      try {
+        id = draft.resolve(draft.receivedText);
+      } catch (RuntimeException e) {
+        error("Couldn't save the transcription. Your draft will appear when Relay reopens.");
+        return;
+      }
+      if (id > 0) {
+        draft.copyIfEnabled();
+        saved(draft.receivedText, id, provisional);
+      } else error("Recording is no longer pending.");
     }
 
     void error(String message);

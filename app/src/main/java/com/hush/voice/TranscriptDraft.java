@@ -46,11 +46,4 @@ public final class TranscriptDraft {
   void copyIfEnabled() {
     if (Prefs.autoCopy(context)) Prefs.copy(context, receivedText);
   }
-
-  // Compatibility policy for the current recorder and explicit recording retries.
-  long resolveImmediately() {
-    long noteId = resolve(receivedText);
-    if (noteId > 0) copyIfEnabled();
-    return noteId;
-  }
 }

@@ -350,6 +350,24 @@ public final class HushTests {
     }
   }
 
+  public void testListenerReportsCommitFailureAndAllowsRecovery() {
+    try (NoteStore store = new NoteStore(context)) {
+      TranscriptDraft draft = store.prepareDraft("Recoverable words", "en-US", 1);
+      store
+          .getWritableDatabase()
+          .execSQL(
+              "CREATE TRIGGER fail_note BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'Synthetic"
+                  + " failure'); END");
+      capture.ready(draft, false);
+      assertEquals(0, capture.saved);
+      assertEquals(
+          "Couldn't save the transcription. Your draft will appear when Relay reopens.",
+          capture.error);
+      store.getWritableDatabase().execSQL("DROP TRIGGER fail_note");
+      assertTrue(store.recoverDraft());
+    }
+  }
+
   public void testAlreadyResolvedDraftReportsError() {
     try (NoteStore s = new NoteStore(context)) {
       TranscriptDraft draft = s.prepareDraft("Words", "en-US", 1);
