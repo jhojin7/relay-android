@@ -34,6 +34,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private static volatile RelayAccessibilityService instance;
   private volatile State state = new State(false, -1, false, false);
   private WindowManager overlay;
+  private FloatingDictationButton floating;
   private final Handler handler = new Handler(Looper.getMainLooper());
   private final Runnable refreshPending =
       () -> {
@@ -120,7 +121,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
     listeners.remove(listener);
   }
 
-  private static void notifyListeners() {
+  static void notifyListeners() {
     for (Listener listener : listeners) listener.onAccessibilityChanged();
   }
 
@@ -145,6 +146,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
   protected void onServiceConnected() {
     instance = this;
     refresh();
+    floating = new FloatingDictationButton(this);
     notifyListeners();
   }
 
@@ -175,6 +177,15 @@ public final class RelayAccessibilityService extends AccessibilityService {
             && ownPackage.test(focused.getPackageName());
     State next = new State(visible, top, eligible(focused), own);
     recycle(focused);
+    AccessibilityNodeInfo active = getRootInActiveWindow();
+    if (active != null
+        && active.getPackageName() != null
+        && ownPackage.test(active.getPackageName())) {
+      next = new State(visible, top, false, true);
+    }
+    recycle(active);
+    // Bound stale focus/IME state when an editor or IME omits a useful accessibility event.
+    if (visible && !handler.hasCallbacks(refreshPending)) handler.postDelayed(refreshPending, 150);
     if (!next.equals(state)) {
       state = next;
       notifyListeners();
@@ -248,6 +259,10 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private void disconnect() {
     if (instance != this) return;
     handler.removeCallbacks(refreshPending);
+    if (floating != null) {
+      floating.close();
+      floating = null;
+    }
     instance = null;
     overlay = null;
     state = new State(false, -1, false, false);
