@@ -45,27 +45,27 @@ public final class RelayAccessibilityService extends AccessibilityService {
   public static final class Field {
     public final String packageName, viewId;
     public final int windowId, selectionStart, selectionEnd;
-    // Retained only for exact framework source-node equality during this invocation.
-    // Never persist, expose or log the node (its framework snapshot can include editor text).
-    private final AccessibilityNodeInfo identity;
+    // Framework hash uses source-node identity and window id, without retaining node payloads.
+    private final int sourceIdentity, inputType;
     public final String uniqueId;
 
     private Field(AccessibilityNodeInfo node) {
       packageName = node.getPackageName().toString();
       viewId = node.getViewIdResourceName();
       windowId = node.getWindowId();
-      identity = new AccessibilityNodeInfo(node);
+      sourceIdentity = node.hashCode();
+      inputType = node.getInputType();
       selectionStart = node.getTextSelectionStart();
       selectionEnd = node.getTextSelectionEnd();
-      // Some native/custom editors have no uniqueId; framework equality also checks source
-      // identity.
+      // Some native/custom editors have no uniqueId; retain the framework source hash too.
       uniqueId = android.os.Build.VERSION.SDK_INT >= 33 ? node.getUniqueId() : null;
     }
 
     @Override
     public boolean equals(Object value) {
       if (!(value instanceof Field other)) return false;
-      return identity.equals(other.identity)
+      return sourceIdentity == other.sourceIdentity
+          && inputType == other.inputType
           && windowId == other.windowId
           && selectionStart == other.selectionStart
           && selectionEnd == other.selectionEnd
@@ -77,7 +77,14 @@ public final class RelayAccessibilityService extends AccessibilityService {
     @Override
     public int hashCode() {
       return Objects.hash(
-          packageName, viewId, windowId, identity, selectionStart, selectionEnd, uniqueId);
+          packageName,
+          viewId,
+          windowId,
+          sourceIdentity,
+          inputType,
+          selectionStart,
+          selectionEnd,
+          uniqueId);
     }
   }
 
@@ -247,14 +254,28 @@ public final class RelayAccessibilityService extends AccessibilityService {
   boolean paste(
       Field target, String text, java.util.function.Predicate<CharSequence> excludedPackage) {
     if (android.os.Build.VERSION.SDK_INT < 33 || instance != this || target == null) return false;
-    Field current = captureTarget(excludedPackage);
-    if (!target.equals(current) || getInputMethod() == null) return false;
-    android.accessibilityservice.InputMethod.AccessibilityInputConnection connection =
-        getInputMethod().getCurrentInputConnection();
-    if (connection == null) return false;
-    // commitText has no success result. Once dispatched, callers must never retry.
-    connection.commitText(text, 1, null);
+    android.accessibilityservice.InputMethod.AccessibilityInputConnection connection;
+    try {
+      Field current = captureTarget(excludedPackage);
+      if (!target.equals(current) || getInputMethod() == null) return false;
+      connection = getInputMethod().getCurrentInputConnection();
+      if (connection == null) return false;
+    } catch (RuntimeException beforeDispatch) {
+      return false;
+    }
+    // commitText has no success result. Only an exception from dispatch is uncertain.
+    try {
+      connection.commitText(text, 1, null);
+    } catch (RuntimeException failure) {
+      throw new UncertainDispatch(failure);
+    }
     return true;
+  }
+
+  static final class UncertainDispatch extends RuntimeException {
+    UncertainDispatch(RuntimeException cause) {
+      super(cause);
+    }
   }
 
   /** Valid only for this connected service lifetime; remove owned views on disconnect. */
