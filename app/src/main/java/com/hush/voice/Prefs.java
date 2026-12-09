@@ -54,8 +54,8 @@ final class Prefs {
     return providerName(c) + (cloud(c) ? " · " + model(c) : "");
   }
 
-  static boolean autoCopy(Context c) {
-    return get(c).getBoolean("copy", false);
+  static void clearLegacyAutoCopy(Context c) {
+    if (get(c).contains("copy")) get(c).edit().remove("copy").apply();
   }
 
   static boolean keepRecordings(Context c) {

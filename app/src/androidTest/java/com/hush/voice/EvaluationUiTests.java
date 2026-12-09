@@ -56,6 +56,176 @@ public final class EvaluationUiTests {
     return null;
   }
 
+  public void testNotesAndSettingsScreenshots() throws Exception {
+    cloud.groq();
+    try (NoteStore store = new NoteStore(context)) {
+      store.save("오늘 meeting에서 API deadline을 확인했어요.", "auto", 8);
+      store.save("Send the revised schedule tomorrow morning.", "en-US", 5);
+      long old = store.save("Review the release checklist.", "en-US", 4);
+      java.util.Calendar yesterday = java.util.Calendar.getInstance();
+      yesterday.add(java.util.Calendar.DAY_OF_YEAR, -1);
+      store
+          .getWritableDatabase()
+          .execSQL(
+              "UPDATE notes SET created=? WHERE id=?",
+              new Object[] {yesterday.getTimeInMillis(), old});
+      File audio = cloud.wave("screenshot-pending.wav");
+      store.addPending(
+          new NoteStore.Pending(
+              "screenshot-pending",
+              1L,
+              audio.getName(),
+              Prefs.GROQ_URL,
+              "model",
+              "auto",
+              3,
+              "ready"));
+    }
+    MainActivity activity =
+        (MainActivity)
+            instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    instrumentation.waitForIdleSync();
+    String mode =
+        (context.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            ? "dark"
+            : "light";
+    try {
+      screenshot("notes-" + mode);
+      cloud.main(
+          () ->
+              ((View) find(activity.getWindow().getDecorView(), "Settings").getParent())
+                  .performClick());
+      screenshot("settings-" + mode);
+    } finally {
+      cloud.main(activity::finish);
+    }
+  }
+
+  public void testNotesCopySearchAndPreserveOriginal() throws Exception {
+    try (NoteStore store = new NoteStore(context)) {
+      long id = store.save("Received wording", "auto", 2);
+      store.update(id, "Final wording");
+    }
+    MainActivity activity =
+        (MainActivity)
+            instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    instrumentation.waitForIdleSync();
+    try {
+      cloud.main(
+          () -> {
+            View root = activity.getWindow().getDecorView();
+            assertNotNull(find(root, "Today"));
+            assertNull(find(root, "Shortcut"));
+            View text = find(root, "Final wording");
+            assertNotNull(text);
+            View tile = (View) text.getParent();
+            AccessibilityNodeInfo info = tile.createAccessibilityNodeInfo();
+            java.util.List<String> actions = new java.util.ArrayList<>();
+            for (AccessibilityNodeInfo.AccessibilityAction action : info.getActionList()) {
+              if (action.getLabel() != null) actions.add(action.getLabel().toString());
+            }
+            assertTrue(actions.containsAll(java.util.List.of("Copy", "Edit", "Share", "Delete")));
+            tile.performClick();
+            ClipboardManager clipboard =
+                (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            assertEquals(
+                "Final wording", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+            assertNull(find(root, "Edit transcript"));
+            EditText search = findSearch(root);
+            assertNotNull(search);
+            search.setText("missing words");
+            assertNotNull(find(root, "No matching notes"));
+            search.setText("Final");
+            assertNotNull(find(root, "Final wording"));
+          });
+      try (NoteStore store = new NoteStore(context)) {
+        assertEquals("Received wording", store.list("").get(0).originalText);
+      }
+    } finally {
+      cloud.main(activity::finish);
+    }
+  }
+
+  public void testFailedRecordingRowExpandsAndDeletesAudio() throws Exception {
+    File audio = cloud.wave("failed-row.wav");
+    try (NoteStore store = new NoteStore(context)) {
+      store.addPending(
+          new NoteStore.Pending(
+              "failed-row", 1L, audio.getName(), Prefs.GROQ_URL, "model", "auto", 3, "failed"));
+    }
+    MainActivity activity =
+        (MainActivity)
+            instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    instrumentation.waitForIdleSync();
+    try {
+      cloud.main(
+          () -> {
+            View root = activity.getWindow().getDecorView();
+            View summary = find(root, "1 recording didn't upload · Show");
+            assertNotNull(summary);
+            View retry = find(root, "Retry with current model");
+            assertNotNull(retry);
+            assertFalse(retry.isShown());
+            summary.performClick();
+            assertTrue(retry.isShown());
+            assertTrue(retry.isEnabled());
+            Bundle saved = new Bundle();
+            activity.onSaveInstanceState(saved);
+            assertTrue(saved.getBoolean("failedExpanded"));
+            activity.onRequestPermissionsResult(99, new String[0], new int[0]);
+            assertTrue(
+                find(activity.getWindow().getDecorView(), "Retry with current model").isShown());
+            find(activity.getWindow().getDecorView(), "Delete").performClick();
+            assertTrue(audio.exists());
+          });
+      instrumentation.waitForIdleSync();
+      instrumentation.getUiAutomation().waitForIdle(200, 5000);
+      AccessibilityNodeInfo confirm = node("Delete");
+      assertNotNull(confirm);
+      assertTrue(confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      cloud.await(() -> !audio.exists());
+      assertFalse(audio.exists());
+      try (NoteStore store = new NoteStore(context)) {
+        assertTrue(store.pending().isEmpty());
+        assertTrue(store.list("").isEmpty());
+      }
+    } finally {
+      cloud.main(activity::finish);
+    }
+  }
+
+  private EditText findSearch(View view) {
+    if (view instanceof EditText edit
+        && "Search local transcripts".contentEquals(edit.getContentDescription())) return edit;
+    if (view instanceof ViewGroup group)
+      for (int i = 0; i < group.getChildCount(); i++) {
+        EditText found = findSearch(group.getChildAt(i));
+        if (found != null) return found;
+      }
+    return null;
+  }
+
+  public void testDayLabelsUseCalendarDays() {
+    java.util.Calendar day = java.util.Calendar.getInstance();
+    assertEquals("Today", MainActivity.dayLabel(day.getTimeInMillis()));
+    day.add(java.util.Calendar.DAY_OF_YEAR, -1);
+    assertEquals("Yesterday", MainActivity.dayLabel(day.getTimeInMillis()));
+    day.add(java.util.Calendar.DAY_OF_YEAR, -1);
+    assertEquals(
+        new java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault()).format(day.getTime()),
+        MainActivity.dayLabel(day.getTimeInMillis()));
+    day.add(java.util.Calendar.DAY_OF_YEAR, -10);
+    assertEquals(
+        new java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault())
+            .format(day.getTime()),
+        MainActivity.dayLabel(day.getTimeInMillis()));
+  }
+
   public void testLiveDraftHasNoPendingRecordingActions() throws Exception {
     TranscriptDraft draft;
     try (NoteStore store = new NoteStore(context)) {
@@ -74,7 +244,8 @@ public final class EvaluationUiTests {
     try {
       cloud.main(
           () -> {
-            assertNull(find(activity.getWindow().getDecorView(), "Pending recordings"));
+            assertNull(
+                find(activity.getWindow().getDecorView(), "1 recording didn't upload · Show"));
             assertNull(find(activity.getWindow().getDecorView(), "Retry with current model"));
             assertNull(find(activity.getWindow().getDecorView(), "Delete"));
           });
@@ -145,9 +316,11 @@ public final class EvaluationUiTests {
             ((View) find(a.getWindow().getDecorView(), "Notes").getParent()).performClick();
             View sample = find(a.getWindow().getDecorView(), "Evaluation sample: meet at tree.");
             assertNotNull(sample);
-            ((View) sample.getParent()).performClick();
+            ((View) sample.getParent()).performLongClick();
           });
       instrumentation.waitForIdleSync();
+      cloud.await(() -> node("Edit") != null);
+      assertTrue(node("Edit").performAction(AccessibilityNodeInfo.ACTION_CLICK));
       cloud.await(() -> node("Edit transcript") != null);
       Bundle edit = new Bundle();
       edit.putCharSequence(

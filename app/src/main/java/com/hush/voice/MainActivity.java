@@ -19,11 +19,11 @@ public final class MainActivity extends Activity {
   private LinearLayout root, body, notesContainer;
   private NoteStore store;
   private int page = 0;
+  private boolean failedExpanded;
   private final BroadcastReceiver updates =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
-          if (root != null && homePanel == null && recordingPanel == null && !isFinishing())
-            render();
+          if (root != null && !isFinishing()) render();
         }
       };
 
@@ -56,38 +56,33 @@ public final class MainActivity extends Activity {
   }
 
   private boolean updatesRegistered;
-  private RecordingPanel homePanel;
-  private TextView homeRecordLabel;
-  private View homeRecordButton;
-  private boolean homePointerDown, homeTouchClick;
-  private DictationEngine.Factory recordingFactory;
-
-  void setRecordingFactory(DictationEngine.Factory factory) {
-    recordingFactory = factory;
-  }
-
-  private Dialog recorder;
-  private RecordingPanel recordingPanel;
   private String search = "", exportText = "";
-  private boolean wantsDictation, pendingAutoSave;
   private static final java.util.concurrent.ExecutorService exports =
       java.util.concurrent.Executors.newSingleThreadExecutor();
 
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    Prefs.clearLegacyAutoCopy(this);
     IntentFilter changes = new IntentFilter("com.hush.voice.NOTES_CHANGED");
     if (Build.VERSION.SDK_INT >= 33)
       registerReceiver(updates, changes, Context.RECEIVER_NOT_EXPORTED);
     else registerUpdatesLegacy(changes);
+    IntentFilter dates = new IntentFilter(Intent.ACTION_DATE_CHANGED);
+    dates.addAction(Intent.ACTION_TIME_CHANGED);
+    dates.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+    if (Build.VERSION.SDK_INT >= 33)
+      registerReceiver(updates, dates, Context.RECEIVER_NOT_EXPORTED);
+    else registerReceiver(updates, dates);
     updatesRegistered = true;
     getWindow().setStatusBarColor(Ui.background(this));
     getWindow().setNavigationBarColor(Ui.background(this));
     getWindow().setDecorFitsSystemWindows(false);
     store = new NoteStore(this);
     if (state != null) {
-      page = state.getInt("page");
+      page = state.getInt("page") == 0 ? 0 : 1;
       search = state.getString("search", "");
+      failedExpanded = state.getBoolean("failedExpanded");
       exportText = state.getString("export", "");
     }
     try {
@@ -109,6 +104,7 @@ public final class MainActivity extends Activity {
   public void onSaveInstanceState(Bundle state) {
     state.putString("export", exportText);
     state.putInt("page", page);
+    state.putBoolean("failedExpanded", failedExpanded);
     state.putString("search", search);
     super.onSaveInstanceState(state);
   }
@@ -130,12 +126,24 @@ public final class MainActivity extends Activity {
     if (i.getBooleanExtra("dictate", false) || Intent.ACTION_ASSIST.equals(i.getAction())) {
       i.removeExtra("dictate");
       i.setAction(null);
-      RecordingService.invoke(this);
+      if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+          == PackageManager.PERMISSION_GRANTED) {
+        RecordingService.invoke(this);
+        return;
+      }
+      page = 1;
+      render();
+      if (Prefs.get(this).getBoolean("microphone_requested", false)
+          && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+        microphoneDenied();
+      } else {
+        Prefs.get(this).edit().putBoolean("microphone_requested", true).apply();
+        requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 10);
+      }
     }
   }
 
   private void render() {
-    closeHomePanel();
     root = Ui.column(this);
     root.setBackgroundColor(Ui.background(this));
     root.setOnApplyWindowInsetsListener(
@@ -168,79 +176,12 @@ public final class MainActivity extends Activity {
     scroller.addView(body);
     root.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
     if (page == 0) home();
-    else if (page == 1) setup();
     else settings();
-    if (page == 0) {
-      LinearLayout foot = Ui.column(this);
-      Ui.pad(foot, 24, 8, 8);
-      LinearLayout mic = Ui.row(this);
-      mic.setGravity(Gravity.CENTER);
-      mic.setBackground(
-          new android.graphics.drawable.RippleDrawable(
-              android.content.res.ColorStateList.valueOf(0x33000000),
-              Ui.pill(this, Ui.primary(this)),
-              null));
-      Ui.pad(mic, 20, 16, 16);
-      mic.addView(
-          new Ui.Icon(this, "mic", Ui.onPrimary(this)),
-          new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
-      homeRecordLabel = Ui.bold(this, "  Hold to dictate", 17, Ui.onPrimary(this));
-      mic.addView(homeRecordLabel);
-      homeRecordButton = mic;
-      mic.setContentDescription(
-          "Hold to record; release to transcribe. Activate to open recorder.");
-      mic.setFocusable(true);
-      mic.setOnClickListener(
-          v -> {
-            if (!homeTouchClick) record(false);
-          });
-      mic.setOnTouchListener(
-          (v, event) -> {
-            switch (event.getActionMasked()) {
-              case MotionEvent.ACTION_DOWN -> {
-                if (homePanel != null && homePanel.busy()) return true;
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                    != PackageManager.PERMISSION_GRANTED) {
-                  requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 11);
-                  return true;
-                }
-                homePointerDown = true;
-                v.animate().scaleX(.98f).scaleY(.98f).setDuration(90);
-                startHomeHold();
-                return true;
-              }
-              case MotionEvent.ACTION_UP -> {
-                homePointerDown = false;
-                v.animate().scaleX(1).scaleY(1).setDuration(120);
-                if (homePanel != null) homePanel.stop();
-                homeTouchClick = true;
-                v.performClick();
-                homeTouchClick = false;
-                updateHomeControl();
-                return true;
-              }
-              case MotionEvent.ACTION_CANCEL -> {
-                homePointerDown = false;
-                v.animate().scaleX(1).scaleY(1).setDuration(120);
-                if (homePanel != null) homePanel.stop();
-                updateHomeControl();
-                return true;
-              }
-            }
-            return false;
-          });
-      foot.addView(mic);
-      TextView help = Ui.text(this, "Hold to record · release to save", 12, Ui.muted(this));
-      help.setGravity(Gravity.CENTER);
-      Ui.gap(foot, 6);
-      foot.addView(help);
-      root.addView(foot);
-    }
     LinearLayout nav = Ui.row(this);
     Ui.pad(nav, 16, 8, 10);
-    String[] labels = {"Notes", "Shortcut", "Settings"};
-    String[] icons = {"notes", "power", "settings"};
-    for (int i = 0; i < 3; i++) {
+    String[] labels = {"Notes", "Settings"};
+    String[] icons = {"notes", "settings"};
+    for (int i = 0; i < 2; i++) {
       final int target = i;
       LinearLayout tab = Ui.column(this);
       tab.setGravity(Gravity.CENTER);
@@ -285,15 +226,9 @@ public final class MainActivity extends Activity {
   }
 
   private void home() {
-    body.addView(Ui.text(this, Prefs.description(this), 14, Ui.muted(this)));
-    Ui.gap(body, 18);
+    body.addView(Ui.bold(this, "Notes", 34, Ui.onSurface(this)));
+    Ui.gap(body, 16);
     pendingRecordings();
-    LinearLayout heading = Ui.row(this);
-    Ui.weighted(heading, Ui.bold(this, "Transcripts", 21, Ui.onSurface(this)));
-    TextView export = Ui.button(this, "Export", false, () -> exportAll());
-    heading.addView(export);
-    body.addView(heading);
-    Ui.gap(body, 12);
     LinearLayout searchRow = Ui.row(this);
     searchRow.setBackground(Ui.shape(this, Ui.surface(this), 16));
     Ui.pad(searchRow, 14, 0, 0);
@@ -351,7 +286,7 @@ public final class MainActivity extends Activity {
           Ui.text(
               this,
               search.trim().isEmpty()
-                  ? "Hold the record button to start."
+                  ? "Start a recording with the assistant shortcut."
                   : "Try a different word.",
               13,
               Ui.muted(this));
@@ -360,9 +295,16 @@ public final class MainActivity extends Activity {
       notesContainer.addView(empty);
       return;
     }
-    SimpleDateFormat format = new SimpleDateFormat("MMM d · h:mm a", Locale.getDefault());
-    int i = 0;
+    SimpleDateFormat format = new SimpleDateFormat("h:mm a", Locale.getDefault());
+    String previousDay = "";
+    SimpleDateFormat dayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
     for (NoteStore.Note n : notes) {
+      String day = dayKey.format(new Date(n.created));
+      if (!day.equals(previousDay)) {
+        notesContainer.addView(Ui.bold(this, dayLabel(n.created), 16, Ui.onSurface(this)));
+        Ui.gap(notesContainer, 10);
+        previousDay = day;
+      }
       LinearLayout tile = card();
       Ui.pad(tile, 18, 16, 16);
       TextView metadata =
@@ -381,16 +323,94 @@ public final class MainActivity extends Activity {
       int count = n.text.trim().split("\\s+").length;
       tile.addView(
           Ui.text(
-              this,
-              count + " words  ·  " + Prefs.languageLabel(n.language),
-              10,
-              Ui.muted(this)));
-      tile.setOnClickListener(v -> note(n));
+              this, count + " words  ·  " + Prefs.languageLabel(n.language), 10, Ui.muted(this)));
+      tile.setOnClickListener(
+          v -> {
+            Prefs.copy(this, n.text);
+            if (Build.VERSION.SDK_INT < 33)
+              Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+          });
+      tile.setOnLongClickListener(
+          v -> {
+            new AlertDialog.Builder(this)
+                .setTitle("Note")
+                .setItems(
+                    new String[] {"Edit", "Share", "Delete"},
+                    (d, which) -> {
+                      if (which == 0) note(n);
+                      else if (which == 1) share(n.text);
+                      else deleteNote(n);
+                    })
+                .show();
+            return true;
+          });
+      tile.setAccessibilityDelegate(
+          new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(
+                View host, android.view.accessibility.AccessibilityNodeInfo info) {
+              super.onInitializeAccessibilityNodeInfo(host, info);
+              info.addAction(
+                  new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                      android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, "Copy"));
+              info.addAction(
+                  new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                      R.id.note_edit, "Edit"));
+              info.addAction(
+                  new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                      R.id.note_share, "Share"));
+              info.addAction(
+                  new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                      R.id.note_delete, "Delete"));
+            }
+
+            @Override
+            public boolean performAccessibilityAction(View host, int action, Bundle args) {
+              if (action == R.id.note_edit) note(n);
+              else if (action == R.id.note_share) share(n.text);
+              else if (action == R.id.note_delete) deleteNote(n);
+              else return super.performAccessibilityAction(host, action, args);
+              return true;
+            }
+          });
       tile.setFocusable(true);
-      tile.setContentDescription("Open note: " + n.text);
+      tile.setContentDescription("Copy note: " + n.text);
       notesContainer.addView(tile);
       Ui.gap(notesContainer, 10);
     }
+  }
+
+  static String dayLabel(long created) {
+    Calendar today = Calendar.getInstance();
+    today.set(Calendar.HOUR_OF_DAY, 0);
+    today.set(Calendar.MINUTE, 0);
+    today.set(Calendar.SECOND, 0);
+    today.set(Calendar.MILLISECOND, 0);
+    if (created >= today.getTimeInMillis()) return "Today";
+    Calendar yesterday = (Calendar) today.clone();
+    yesterday.add(Calendar.DAY_OF_YEAR, -1);
+    if (created >= yesterday.getTimeInMillis()) return "Yesterday";
+    Calendar week = (Calendar) today.clone();
+    week.add(Calendar.DAY_OF_YEAR, -6);
+    return new SimpleDateFormat(
+            created >= week.getTimeInMillis() ? "EEEE" : "MMM d, yyyy", Locale.getDefault())
+        .format(new Date(created));
+  }
+
+  private void deleteNote(NoteStore.Note n) {
+    new AlertDialog.Builder(this)
+        .setTitle("Delete this note?")
+        .setMessage(
+            "This permanently deletes the local transcript and any saved evaluation audio and"
+                + " original transcription.")
+        .setNegativeButton("Keep", null)
+        .setPositiveButton(
+            "Delete",
+            (d, w) -> {
+              store.delete(n.id);
+              render();
+            })
+        .show();
   }
 
   private boolean isAssistant() {
@@ -399,7 +419,8 @@ public final class MainActivity extends Activity {
   }
 
   private void setup() {
-    title("Shortcut", "Configure the side-button shortcut in Android Settings.");
+    body.addView(Ui.bold(this, "Setup", 21, Ui.onSurface(this)));
+    Ui.gap(body, 16);
     step(
         "01",
         "Microphone",
@@ -429,8 +450,7 @@ public final class MainActivity extends Activity {
     body.addView(
         Ui.text(
             this,
-            "Power-button long-press starts recording; a pause or Done stops it. The home-screen"
-                + " button records while held and stops on release.",
+            "Power-button long-press starts recording; a pause or Done stops it.",
             14,
             Ui.muted(this)));
   }
@@ -496,14 +516,7 @@ public final class MainActivity extends Activity {
     Ui.gap(dict, 20);
     dict.addView(Ui.bold(this, "Language", 16, Ui.onSurface(this)));
     Ui.gap(dict, 6);
-    dict.addView(
-        Ui.text(
-            this,
-            Prefs.language(this).equals("auto")
-                ? "Mixed Korean/English (cloud) / device language (Android)"
-                : Locale.forLanguageTag(Prefs.language(this)).getDisplayName(),
-            14,
-            Ui.muted(this)));
+    dict.addView(Ui.text(this, settingsLanguageLabel(Prefs.language(this)), 14, Ui.muted(this)));
     Ui.gap(dict, 10);
     dict.addView(Ui.button(this, "Change language", false, this::language));
     if (Prefs.offline(this)) {
@@ -522,34 +535,7 @@ public final class MainActivity extends Activity {
     }
     body.addView(dict);
     Ui.gap(body, 20);
-    LinearLayout after = card();
-    Switch copy = new Switch(this);
-    copy.setText("Copy transcript after saving");
-    copy.setTextSize(15);
-    copy.setTextColor(Ui.onSurface(this));
-    copy.setChecked(Prefs.autoCopy(this));
-    copy.setMinHeight(Ui.dp(this, 48));
-    copy.setThumbTintList(
-        new android.content.res.ColorStateList(
-            new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
-            new int[] {Ui.primary(this), Ui.muted(this)}));
-    copy.setOnCheckedChangeListener((b, v) -> Prefs.get(this).edit().putBoolean("copy", v).apply());
-    after.addView(copy);
-    body.addView(after);
-    Ui.gap(body, 20);
-    LinearLayout assistant = card();
-    assistant.addView(Ui.bold(this, "Default assistant", 17, Ui.onSurface(this)));
-    Ui.gap(assistant, 6);
-    assistant.addView(
-        Ui.text(
-            this,
-            isAssistant() ? "Relay is selected" : "Relay is not selected",
-            14,
-            Ui.muted(this)));
-    Ui.gap(assistant, 12);
-    assistant.addView(
-        Ui.button(this, "Open Android assistant settings", false, this::chooseAssistant));
-    body.addView(assistant);
+    setup();
     Ui.gap(body, 20);
     LinearLayout accessibility = card();
     accessibility.addView(Ui.bold(this, "Accessibility", 17, Ui.onSurface(this)));
@@ -557,11 +543,7 @@ public final class MainActivity extends Activity {
     accessibility.addView(accessibilityStatus);
     updateAccessibilityStatus();
     accessibility.addView(
-        Ui.text(
-            this,
-            getString(R.string.accessibility_disclosure),
-            14,
-            Ui.muted(this)));
+        Ui.text(this, getString(R.string.accessibility_disclosure), 14, Ui.muted(this)));
     accessibility.addView(
         Ui.button(
             this,
@@ -667,12 +649,31 @@ public final class MainActivity extends Activity {
         });
   }
 
+  static boolean isIdleFailure(NoteStore.Pending p) {
+    return (p.state.equals("failed") || p.state.equals("ready")) && !CloudJobs.busy(p.id);
+  }
+
   private void pendingRecordings() {
     List<NoteStore.Pending> pending = store.pending();
-    pending.removeIf(p -> p.state.equals("draft"));
+    pending.removeIf(p -> !isIdleFailure(p));
     if (pending.isEmpty()) return;
-    body.addView(Ui.bold(this, "Pending recordings", 19, Ui.onSurface(this)));
+    LinearLayout details = Ui.column(this);
+    TextView summary =
+        Ui.button(
+            this,
+            pending.size()
+                + (pending.size() == 1
+                    ? " recording didn't upload · Show"
+                    : " recordings didn't upload · Show"),
+            false,
+            () -> {
+              failedExpanded = !failedExpanded;
+              details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
+            });
+    body.addView(summary);
     Ui.gap(body, 10);
+    details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
+    body.addView(details);
     for (NoteStore.Pending p : pending) {
       LinearLayout item = card();
       item.addView(
@@ -698,15 +699,26 @@ public final class MainActivity extends Activity {
               false,
               () -> {
                 if (CloudJobs.busy(p.id)) return;
-                new File(CloudJobs.directory(this), p.file).delete();
-                store.removePending(p.id);
-                render();
+                new AlertDialog.Builder(this)
+                    .setTitle("Delete this recording?")
+                    .setMessage(
+                        "This permanently deletes the audio. It cannot be retried afterward.")
+                    .setNegativeButton("Keep", null)
+                    .setPositiveButton(
+                        "Delete",
+                        (d, w) -> {
+                          if (!isIdleFailure(p)) return;
+                          new File(CloudJobs.directory(this), p.file).delete();
+                          store.removePending(p.id);
+                          render();
+                        })
+                    .show();
               });
       delete.setEnabled(!CloudJobs.busy(p.id) && !p.state.equals("recording"));
       actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
       item.addView(actions);
-      body.addView(item);
-      Ui.gap(body, 10);
+      details.addView(item);
+      Ui.gap(details, 10);
     }
     Ui.gap(body, 16);
   }
@@ -757,45 +769,10 @@ public final class MainActivity extends Activity {
     render();
   }
 
-  private void startHomeHold() {
-    closeHomePanel();
-    body.removeAllViews();
-    homePanel =
-        new RecordingPanel(
-            this,
-            () -> {
-              closeHomePanel();
-              render();
-            },
-            recordingFactory);
-    homePanel.observe(this::updateHomeControl);
-    body.addView(homePanel);
-    if (body.getParent() instanceof ScrollView scroll) scroll.scrollTo(0, 0);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    homePanel.start(false);
-    updateHomeControl();
-  }
-
-  private void updateHomeControl() {
-    if (homeRecordButton == null || homeRecordLabel == null) return;
-    boolean processing = homePanel != null && homePanel.processing();
-    homeRecordButton.setEnabled(!processing);
-    homeRecordLabel.setText(
-        processing
-            ? "  Transcribing…"
-            : homePointerDown && homePanel != null && homePanel.engineActive()
-                ? "  Release to save"
-                : "  Hold to dictate");
-  }
-
-  private void closeHomePanel() {
-    if (homePanel != null) {
-      RecordingPanel old = homePanel;
-      homePanel = null;
-      old.observe(null);
-      old.close();
-    }
-    if (getWindow() != null) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  static String settingsLanguageLabel(String tag) {
+    return "auto".equals(tag)
+        ? "Mixed Korean/English (cloud) / device language (Android)"
+        : Locale.forLanguageTag(tag).getDisplayName(Locale.getDefault());
   }
 
   private void language() {
@@ -882,71 +859,33 @@ public final class MainActivity extends Activity {
     }
   }
 
-  private void record(boolean autoSave) {
-    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-        != PackageManager.PERMISSION_GRANTED) {
-      wantsDictation = true;
-      pendingAutoSave = autoSave;
-      requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 10);
-      return;
-    }
-    if (recorder != null && recorder.isShowing()) return;
-    recorder = new Dialog(this);
-    recordingPanel = new RecordingPanel(this, () -> recorder.dismiss());
-    recorder.setContentView(recordingPanel);
-    Window w = recorder.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(
-          new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-      w.addFlags(
-          WindowManager.LayoutParams.FLAG_DIM_BEHIND
-              | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-      WindowManager.LayoutParams lp = w.getAttributes();
-      lp.gravity = Gravity.BOTTOM;
-      lp.dimAmount = .6f;
-      w.setAttributes(lp);
-    }
-    recorder.setOnDismissListener(
-        d -> {
-          recordingPanel.close();
-          recordingPanel = null;
-          if (page == 0) render();
-        });
-    recorder.show();
-    if (w != null) w.setLayout(-1, -2);
-    recordingPanel.postDelayed(
-        () -> {
-          if (recordingPanel != null && autoSave) recordingPanel.start(true);
-        },
-        180);
-  }
-
   @Override
   public void onRequestPermissionsResult(int req, String[] permissions, int[] result) {
     super.onRequestPermissionsResult(req, permissions, result);
-    if (result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED) {
-      render();
-      if (req == 10 && wantsDictation) {
-        wantsDictation = false;
-        record(pendingAutoSave);
-      }
-    } else {
-      wantsDictation = false;
-      new AlertDialog.Builder(this)
-          .setTitle("Microphone needed")
-          .setMessage(
-              "Relay needs microphone permission to transcribe your voice. You can enable it in"
-                  + " Android's app settings.")
-          .setNegativeButton("Later", null)
-          .setPositiveButton(
-              "Open app settings",
-              (d, w) ->
-                  openSettings(
-                      new Intent(
-                          Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                          android.net.Uri.parse("package:" + getPackageName()))))
+    render();
+    if (req != 10 || result.length == 0) return;
+    if (result[0] == PackageManager.PERMISSION_GRANTED)
+      Toast.makeText(
+              this,
+              "Microphone allowed. Start Relay with the assistant shortcut.",
+              Toast.LENGTH_LONG)
           .show();
-    }
+    else microphoneDenied();
+  }
+
+  private void microphoneDenied() {
+    new AlertDialog.Builder(this)
+        .setTitle("Microphone needed")
+        .setMessage("Allow microphone access in app settings to record with Relay.")
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton(
+            "Open app settings",
+            (d, w) ->
+                openSettings(
+                    new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + getPackageName()))))
+        .show();
   }
 
   private void note(NoteStore.Note n) {
@@ -970,7 +909,8 @@ public final class MainActivity extends Activity {
             false,
             () -> {
               Prefs.copy(this, edit.getText().toString());
-              Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+              if (Build.VERSION.SDK_INT < 33)
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
             }),
         new LinearLayout.LayoutParams(0, -2, 1));
     tools.addView(
@@ -985,22 +925,7 @@ public final class MainActivity extends Activity {
             .setTitle("Transcript")
             .setView(content)
             .setNegativeButton("Close", null)
-            .setNeutralButton(
-                "Delete",
-                (d, w) ->
-                    new AlertDialog.Builder(this)
-                        .setTitle("Delete this note?")
-                        .setMessage(
-                            "This permanently deletes the local transcript and any saved evaluation"
-                                + " audio and original transcription.")
-                        .setNegativeButton("Keep", null)
-                        .setPositiveButton(
-                            "Delete",
-                            (x, y) -> {
-                              store.delete(n.id);
-                              render();
-                            })
-                        .show())
+            .setNeutralButton("Delete", (d, w) -> deleteNote(n))
             .setPositiveButton("Save changes", null)
             .create();
     dialog.setOnShowListener(
@@ -1135,7 +1060,7 @@ public final class MainActivity extends Activity {
             Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
             false,
             accessibilitySettings);
-    if (root != null && homePanel == null && recordingPanel == null) {
+    if (root != null) {
       CloudJobs.recover(this);
       render();
     }
@@ -1149,21 +1074,11 @@ public final class MainActivity extends Activity {
   }
 
   @Override
-  protected void onStop() {
-    homePointerDown = false;
-    closeHomePanel();
-    if (recorder != null && recorder.isShowing()) recorder.dismiss();
-    super.onStop();
-  }
-
-  @Override
   protected void onDestroy() {
     if (updatesRegistered) {
       unregisterReceiver(updates);
       updatesRegistered = false;
     }
-    closeHomePanel();
-    if (recordingPanel != null) recordingPanel.close();
     store.close();
     super.onDestroy();
   }

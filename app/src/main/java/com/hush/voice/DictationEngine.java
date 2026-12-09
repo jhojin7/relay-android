@@ -34,7 +34,6 @@ final class DictationEngine implements RecognitionListener, DictationController 
         return;
       }
       if (id > 0) {
-        draft.copyIfEnabled();
         saved(draft.receivedText, id, provisional);
       } else error("Recording is no longer pending.");
     }

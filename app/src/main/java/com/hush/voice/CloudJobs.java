@@ -23,7 +23,6 @@ final class CloudJobs {
         return;
       }
       if (id > 0) {
-        draft.copyIfEnabled();
         complete(draft.receivedText, id);
       } else failed("Recording is no longer pending.");
     }

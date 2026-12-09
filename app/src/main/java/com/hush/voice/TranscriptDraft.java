@@ -42,8 +42,4 @@ public final class TranscriptDraft {
       }
     }
   }
-
-  void copyIfEnabled() {
-    if (Prefs.autoCopy(context)) Prefs.copy(context, receivedText);
-  }
 }

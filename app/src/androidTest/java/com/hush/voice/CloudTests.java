@@ -1185,32 +1185,19 @@ public final class CloudTests {
     assertFalse(orphan.exists());
   }
 
-  public void testHomeButtonStartsImmediatelyAndStopsOnRelease() {
+  public void testHomeShowsNotesWithoutRecorder() {
     MainActivity a =
         (MainActivity)
             instrumentation.startActivitySync(
                 new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     instrumentation.waitForIdleSync();
-    HushTests.Fake fake = new HushTests.Fake();
     main(
         () -> {
-          a.setRecordingFactory(fake);
-          assertNull(find(a.getWindow().getDecorView(), "Let your thoughts\nflow."));
-          View label = find(a.getWindow().getDecorView(), "  Hold to dictate");
-          assertNotNull(label);
-          View button = (View) label.getParent();
-          touch(button, MotionEvent.ACTION_DOWN);
-          assertEquals(1, fake.starts);
-          fake.partial("Home button text");
-          touch(button, MotionEvent.ACTION_UP);
-          assertEquals(1, fake.stops);
-          fake.result("Home button text.");
-          assertNotNull(find(a.getWindow().getDecorView(), "Saved"));
+          assertNull(find(a.getWindow().getDecorView(), "  Hold to dictate"));
+          assertNull(find(a.getWindow().getDecorView(), "Hold or tap to talk"));
+          assertNotNull(find(a.getWindow().getDecorView(), "No transcripts yet"));
           a.finish();
         });
-    try (NoteStore s = new NoteStore(context)) {
-      assertEquals("Home button text.", s.list("").get(0).text);
-    }
   }
 
   public void testAssistantSettingsButtonTargetsOs() {
