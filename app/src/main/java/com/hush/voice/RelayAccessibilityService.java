@@ -18,7 +18,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArraySet;
 
-/** Main-thread service API. Snapshots contain metadata only, never editor text. */
+/** Main-thread service API. Continuous state contains no editor text. */
 public final class RelayAccessibilityService extends AccessibilityService {
   public enum SetupState {
     NOT_ENABLED,
@@ -48,22 +48,28 @@ public final class RelayAccessibilityService extends AccessibilityService {
   public static final class Field {
     public final String packageName, viewId;
     public final int windowId, selectionStart, selectionEnd;
+    // Framework hash uses source-node identity and window id, without retaining node payloads.
+    private final int sourceIdentity, inputType;
     public final String uniqueId;
 
     private Field(AccessibilityNodeInfo node) {
       packageName = node.getPackageName().toString();
       viewId = node.getViewIdResourceName();
       windowId = node.getWindowId();
+      sourceIdentity = node.hashCode();
+      inputType = node.getInputType();
       selectionStart = node.getTextSelectionStart();
       selectionEnd = node.getTextSelectionEnd();
-      // Keep only an opaque identity: a node copy would retain its text payload.
+      // Some native/custom editors have no uniqueId; retain the framework source hash too.
       uniqueId = android.os.Build.VERSION.SDK_INT >= 33 ? node.getUniqueId() : null;
     }
 
     @Override
     public boolean equals(Object value) {
       if (!(value instanceof Field other)) return false;
-      return windowId == other.windowId
+      return sourceIdentity == other.sourceIdentity
+          && inputType == other.inputType
+          && windowId == other.windowId
           && selectionStart == other.selectionStart
           && selectionEnd == other.selectionEnd
           && Objects.equals(packageName, other.packageName)
@@ -73,7 +79,15 @@ public final class RelayAccessibilityService extends AccessibilityService {
 
     @Override
     public int hashCode() {
-      return Objects.hash(packageName, viewId, windowId, selectionStart, selectionEnd, uniqueId);
+      return Objects.hash(
+          packageName,
+          viewId,
+          windowId,
+          sourceIdentity,
+          inputType,
+          selectionStart,
+          selectionEnd,
+          uniqueId);
     }
   }
 
@@ -269,6 +283,38 @@ public final class RelayAccessibilityService extends AccessibilityService {
       return eligible(node, excludedPackage) ? new Field(node) : null;
     } finally {
       recycle(node);
+    }
+  }
+
+  /** Checks the live editor, including selection, immediately before a single dispatch. */
+  boolean paste(Field target, String text) {
+    return paste(target, text, ownPackage);
+  }
+
+  boolean paste(
+      Field target, String text, java.util.function.Predicate<CharSequence> excludedPackage) {
+    if (android.os.Build.VERSION.SDK_INT < 33 || instance != this || target == null) return false;
+    android.accessibilityservice.InputMethod.AccessibilityInputConnection connection;
+    try {
+      Field current = captureTarget(excludedPackage);
+      if (!target.equals(current) || getInputMethod() == null) return false;
+      connection = getInputMethod().getCurrentInputConnection();
+      if (connection == null) return false;
+    } catch (RuntimeException beforeDispatch) {
+      return false;
+    }
+    // commitText has no success result. Only an exception from dispatch is uncertain.
+    try {
+      connection.commitText(text, 1, null);
+    } catch (RuntimeException failure) {
+      throw new UncertainDispatch(failure);
+    }
+    return true;
+  }
+
+  static final class UncertainDispatch extends RuntimeException {
+    UncertainDispatch(RuntimeException cause) {
+      super(cause);
     }
   }
 

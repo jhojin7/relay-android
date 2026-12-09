@@ -519,6 +519,34 @@ public final class MainActivity extends Activity {
     dict.addView(Ui.text(this, settingsLanguageLabel(Prefs.language(this)), 14, Ui.muted(this)));
     Ui.gap(dict, 10);
     dict.addView(Ui.button(this, "Change language", false, this::language));
+    Ui.gap(dict, 20);
+    dict.addView(Ui.bold(this, "Paste countdown", 16, Ui.onSurface(this)));
+    int delay = Prefs.countdownMillis(this);
+    String countdown =
+        delay == 0 ? "Off" : (delay % 1000 == 0 ? Integer.toString(delay / 1000) : "1.5") + " s";
+    dict.addView(
+        Ui.button(
+            this,
+            countdown,
+            false,
+            () -> {
+              String[] labels = {"1 s", "1.5 s", "2 s", "3 s", "Off"};
+              int[] values = {1000, 1500, 2000, 3000, 0};
+              int selected = 1;
+              for (int n = 0; n < values.length; n++) if (values[n] == delay) selected = n;
+              new AlertDialog.Builder(this)
+                  .setTitle("Paste countdown")
+                  .setSingleChoiceItems(
+                      labels,
+                      selected,
+                      (dialog, which) -> {
+                        Prefs.get(this).edit().putInt("countdown_ms", values[which]).apply();
+                        dialog.dismiss();
+                        render();
+                      })
+                  .setNegativeButton("Cancel", null)
+                  .show();
+            }));
     if (Prefs.offline(this)) {
       Ui.gap(dict, 12);
       dict.addView(Ui.button(this, "Download language model", false, this::downloadModel));

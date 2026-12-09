@@ -120,7 +120,11 @@ Taps outside the pill go through to the app underneath.
    - ✓ = paste now. ✕ = discard entirely (no note, audio deleted). ✎ or tapping the
      text = stop the countdown and go to Editing.
    - Off = the bar is not shown; wait for ✓.
-   - Swiping away / Back here behaves like in Editing: saved as a note, not pasted.
+   - Swiping away saves as a note without pasting. Screen-off and notification Stop
+     also save without pasting, close the pill, and stop the service.
+   - Implementation deviation for #12: Ready remains non-focusable so the target
+     keeps its input connection and keyboard. Back goes to the target app; it is
+     not intercepted in Ready. The focusable editor in #13 will handle Back.
 4. **Editing:** the pill grows into a multi-line text box (up to ~5 lines, then
    scrolls) with focus and the keyboard open. ✕ discards; ✓ pastes the edited text into
    the original field and saves. Swiping away / Back saves the text as a note without

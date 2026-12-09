@@ -16,6 +16,9 @@ public final class RecordingService extends Service {
               ? new CloudDictationEngine(context, listener)
               : new DictationEngine(context, listener);
   static RecordingOverlay current;
+  private static long requestGeneration;
+  private static RelayAccessibilityService.Field requestedTarget;
+  private static final String INVOCATION = "invocation";
   private RecordingOverlay overlay;
   private long generation;
   private int latestStartId;
@@ -48,8 +51,14 @@ public final class RecordingService extends Service {
       return;
     }
     try {
-      context.startForegroundService(new Intent(context, RecordingService.class));
+      // Capture synchronously at invocation, before starting a service can yield to another app.
+      RelayAccessibilityService accessibility = RelayAccessibilityService.connected();
+      requestedTarget = accessibility == null ? null : accessibility.captureTarget();
+      long request = ++requestGeneration;
+      context.startForegroundService(
+          new Intent(context, RecordingService.class).putExtra(INVOCATION, request));
     } catch (RuntimeException unavailable) {
+      requestedTarget = null;
       setup(context);
     }
   }
@@ -68,6 +77,11 @@ public final class RecordingService extends Service {
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
     latestStartId = startId;
+    RelayAccessibilityService.Field target =
+        intent != null && intent.getLongExtra(INVOCATION, -1) == requestGeneration
+            ? requestedTarget
+            : null;
+    requestedTarget = null;
     NotificationManager notifications = getSystemService(NotificationManager.class);
     notifications.createNotificationChannel(
         new NotificationChannel("capture", "Recording", NotificationManager.IMPORTANCE_LOW));
@@ -115,7 +129,7 @@ public final class RecordingService extends Service {
           new RecordingOverlay(
               this,
               accessibility,
-              accessibility.captureTarget(),
+              target,
               engineFactory,
               () -> {
                 if (generation == invocation) {
