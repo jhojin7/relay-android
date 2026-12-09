@@ -13,6 +13,8 @@ public final class AccessibilityTests {
   private final Instrumentation i;
   private AccessibilityFixtureActivity activity;
   private android.app.Activity settings;
+  private RelayAccessibilityService service;
+  private java.util.function.Predicate<CharSequence> originalOwnPackage;
 
   AccessibilityTests(Instrumentation i) {
     this.i = i;
@@ -26,6 +28,9 @@ public final class AccessibilityTests {
   }
 
   void tearDown() throws Exception {
+    i.runOnMainSync(() -> {
+      if (service != null && originalOwnPackage != null) service.ownPackage = originalOwnPackage;
+    });
     if (settings != null) i.runOnMainSync(() -> settings.finish());
     if (activity != null) i.runOnMainSync(() -> activity.finish());
     shell("settings put secure enabled_accessibility_services null");
@@ -98,7 +103,9 @@ public final class AccessibilityTests {
     assertFalse(RelayAccessibilityService.connected().state().eligibleFieldFocused);
     i.runOnMainSync(
         () -> {
-          RelayAccessibilityService.connected().ownPackage = name -> false;
+          service = RelayAccessibilityService.connected();
+          originalOwnPackage = service.ownPackage;
+          service.ownPackage = name -> false;
           activity.second.requestFocus();
         });
     await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
