@@ -71,7 +71,8 @@ public final class MainActivity extends Activity {
     IntentFilter dates = new IntentFilter(Intent.ACTION_DATE_CHANGED);
     dates.addAction(Intent.ACTION_TIME_CHANGED);
     dates.addAction(Intent.ACTION_TIMEZONE_CHANGED);
-    if (Build.VERSION.SDK_INT >= 33) registerReceiver(updates, dates, Context.RECEIVER_NOT_EXPORTED);
+    if (Build.VERSION.SDK_INT >= 33)
+      registerReceiver(updates, dates, Context.RECEIVER_NOT_EXPORTED);
     else registerReceiver(updates, dates);
     updatesRegistered = true;
     getWindow().setStatusBarColor(Ui.background(this));
@@ -318,7 +319,8 @@ public final class MainActivity extends Activity {
       tile.setOnClickListener(
           v -> {
             Prefs.copy(this, n.text);
-            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+            if (Build.VERSION.SDK_INT < 33)
+              Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
           });
       tile.setOnLongClickListener(
           v -> {
@@ -334,22 +336,35 @@ public final class MainActivity extends Activity {
                 .show();
             return true;
           });
-      tile.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-        @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
-          super.onInitializeAccessibilityNodeInfo(host, info);
-          info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction( android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, "Copy"));
-          info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.note_edit, "Edit"));
-          info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.note_share, "Share"));
-          info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.note_delete, "Delete"));
-        }
-        @Override public boolean performAccessibilityAction(View host, int action, Bundle args) {
-          if (action == R.id.note_edit) note(n);
-          else if (action == R.id.note_share) share(n.text);
-          else if (action == R.id.note_delete) deleteNote(n);
-          else return super.performAccessibilityAction(host, action, args);
-          return true;
-        }
-      });
+      tile.setAccessibilityDelegate(
+          new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(
+                View host, android.view.accessibility.AccessibilityNodeInfo info) {
+              super.onInitializeAccessibilityNodeInfo(host, info);
+              info.addAction(
+                  new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                      android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, "Copy"));
+              info.addAction(
+                  new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                      R.id.note_edit, "Edit"));
+              info.addAction(
+                  new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                      R.id.note_share, "Share"));
+              info.addAction(
+                  new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                      R.id.note_delete, "Delete"));
+            }
+
+            @Override
+            public boolean performAccessibilityAction(View host, int action, Bundle args) {
+              if (action == R.id.note_edit) note(n);
+              else if (action == R.id.note_share) share(n.text);
+              else if (action == R.id.note_delete) deleteNote(n);
+              else return super.performAccessibilityAction(host, action, args);
+              return true;
+            }
+          });
       tile.setFocusable(true);
       tile.setContentDescription("Copy note: " + n.text);
       notesContainer.addView(tile);
@@ -668,14 +683,18 @@ public final class MainActivity extends Activity {
                 if (CloudJobs.busy(p.id)) return;
                 new AlertDialog.Builder(this)
                     .setTitle("Delete this recording?")
-                    .setMessage("This permanently deletes the audio. It cannot be retried afterward.")
+                    .setMessage(
+                        "This permanently deletes the audio. It cannot be retried afterward.")
                     .setNegativeButton("Keep", null)
-                    .setPositiveButton("Delete", (d, w) -> {
-                      if (!isIdleFailure(p)) return;
-                      new File(CloudJobs.directory(this), p.file).delete();
-                      store.removePending(p.id);
-                      render();
-                    }).show();
+                    .setPositiveButton(
+                        "Delete",
+                        (d, w) -> {
+                          if (!isIdleFailure(p)) return;
+                          new File(CloudJobs.directory(this), p.file).delete();
+                          store.removePending(p.id);
+                          render();
+                        })
+                    .show();
               });
       delete.setEnabled(!CloudJobs.busy(p.id) && !p.state.equals("recording"));
       actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
@@ -841,9 +860,13 @@ public final class MainActivity extends Activity {
         .setTitle("Microphone needed")
         .setMessage("Allow microphone access in app settings to record with Relay.")
         .setNegativeButton("Cancel", null)
-        .setPositiveButton("Open app settings", (d, w) -> openSettings(new Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            android.net.Uri.parse("package:" + getPackageName()))))
+        .setPositiveButton(
+            "Open app settings",
+            (d, w) ->
+                openSettings(
+                    new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + getPackageName()))))
         .show();
   }
 
@@ -868,7 +891,8 @@ public final class MainActivity extends Activity {
             false,
             () -> {
               Prefs.copy(this, edit.getText().toString());
-              if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+              if (Build.VERSION.SDK_INT < 33)
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
             }),
         new LinearLayout.LayoutParams(0, -2, 1));
     tools.addView(

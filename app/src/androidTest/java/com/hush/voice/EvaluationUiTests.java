@@ -122,7 +122,14 @@ public final class EvaluationUiTests {
             assertNull(find(root, "Shortcut"));
             View text = find(root, "Final wording");
             assertNotNull(text);
-            ((View) text.getParent()).performClick();
+            View tile = (View) text.getParent();
+            AccessibilityNodeInfo info = tile.createAccessibilityNodeInfo();
+            java.util.List<String> actions = new java.util.ArrayList<>();
+            for (AccessibilityNodeInfo.AccessibilityAction action : info.getActionList()) {
+              if (action.getLabel() != null) actions.add(action.getLabel().toString());
+            }
+            assertTrue(actions.containsAll(java.util.List.of("Copy", "Edit", "Share", "Delete")));
+            tile.performClick();
             ClipboardManager clipboard =
                 (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
             assertEquals(
@@ -171,16 +178,17 @@ public final class EvaluationUiTests {
             activity.onSaveInstanceState(saved);
             assertTrue(saved.getBoolean("failedExpanded"));
             activity.onRequestPermissionsResult(99, new String[0], new int[0]);
-            assertTrue(find(activity.getWindow().getDecorView(), "Retry with current model").isShown());
+            assertTrue(
+                find(activity.getWindow().getDecorView(), "Retry with current model").isShown());
             find(activity.getWindow().getDecorView(), "Delete").performClick();
             assertTrue(audio.exists());
           });
       instrumentation.waitForIdleSync();
-      android.view.accessibility.AccessibilityNodeInfo window = instrumentation.getUiAutomation().getRootInActiveWindow();
-      for (android.view.accessibility.AccessibilityNodeInfo node : window.findAccessibilityNodeInfosByText("Delete")) {
-        if ("Delete".contentEquals(node.getText())) node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
-      }
-      instrumentation.waitForIdleSync();
+      instrumentation.getUiAutomation().waitForIdle(200, 5000);
+      AccessibilityNodeInfo confirm = node("Delete");
+      assertNotNull(confirm);
+      assertTrue(confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      cloud.await(() -> !audio.exists());
       assertFalse(audio.exists());
       try (NoteStore store = new NoteStore(context)) {
         assertTrue(store.pending().isEmpty());
