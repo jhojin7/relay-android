@@ -239,6 +239,7 @@ final class CloudDictationEngine implements DictationController {
             RecordingOwnership.release(this);
             CloudJobs.changed(context);
             if (cancelled) {
+              discardPending();
               state("Ready", false);
               return;
             }
@@ -304,18 +305,21 @@ final class CloudDictationEngine implements DictationController {
   @Override
   public void cancel() {
     cancelled = true;
-    if (uploading && pendingId != null) {
-      synchronized (NoteStore.STORAGE_LOCK) {
-        try (NoteStore store = new NoteStore(context)) {
-          store.removePending(pendingId);
-          new File(CloudJobs.directory(context), pendingId + ".wav").delete();
-        }
-      }
-      CloudJobs.changed(context);
-    }
+    if (uploading) discardPending();
     stopRequested = true;
     AudioSource current = source;
     if (current != null) current.stop();
+  }
+
+  private void discardPending() {
+    if (pendingId == null) return;
+    synchronized (NoteStore.STORAGE_LOCK) {
+      try (NoteStore store = new NoteStore(context)) {
+        store.removePending(pendingId);
+        new File(CloudJobs.directory(context), pendingId + ".wav").delete();
+      }
+    }
+    CloudJobs.changed(context);
   }
 
   @Override
