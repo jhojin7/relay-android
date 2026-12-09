@@ -14,6 +14,11 @@ final class RecordingPill extends LinearLayout {
   private final View dot;
   private final Meter meter;
   private final TextView cancel;
+  private TextView edit, confirm;
+  private float progress;
+  private boolean showProgress;
+  private Runnable dismiss, pause;
+  private float downX, downY;
 
   RecordingPill(Context context, Runnable discard) {
     super(context);
@@ -43,6 +48,74 @@ final class RecordingPill extends LinearLayout {
     addView(cancel, new LayoutParams(Ui.dp(context, 48), Ui.dp(context, 48)));
   }
 
+  void ready(String text, Runnable paste, Runnable pause, Runnable save) {
+    recording(false);
+    label(text);
+    label.setMaxWidth(Ui.dp(getContext(), 160));
+    label.setOnClickListener(v -> pause.run());
+    label.setContentDescription("Edit transcript: " + text);
+    edit = Ui.button(getContext(), "✎", false, pause);
+    edit.setContentDescription("Edit transcript");
+    edit.setPadding(0, 0, 0, 0);
+    edit.setMinHeight(Ui.dp(getContext(), 48));
+    confirm = Ui.button(getContext(), "✓", false, paste);
+    confirm.setContentDescription("Paste transcript");
+    confirm.setPadding(0, 0, 0, 0);
+    confirm.setMinHeight(Ui.dp(getContext(), 48));
+    addView(edit, new LayoutParams(Ui.dp(getContext(), 48), Ui.dp(getContext(), 48)));
+    addView(confirm, new LayoutParams(Ui.dp(getContext(), 48), Ui.dp(getContext(), 48)));
+    showProgress = true;
+    // Draw the fill along the bottom edge without taking space from the transcript.
+    setWillNotDraw(false);
+    dismiss = save;
+    this.pause = pause;
+  }
+
+  void progress(float fraction) {
+    progress = fraction;
+    invalidate();
+  }
+
+  void pauseCountdown() {
+    showProgress = false;
+    invalidate();
+    confirm.setContentDescription("Paste transcript");
+  }
+
+  @Override
+  protected void onDraw(Canvas canvas) {
+    super.onDraw(canvas);
+    if (!showProgress) return;
+    Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    paint.setColor(Ui.primary(getContext()));
+    float inset = Ui.dp(getContext(), 20);
+    canvas.drawRect(
+        inset,
+        getHeight() - Ui.dp(getContext(), 4),
+        inset + (getWidth() - 2 * inset) * progress,
+        getHeight(),
+        paint);
+  }
+
+  @Override
+  public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+    if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+      if (pause != null) pause.run();
+      downX = event.getX();
+      downY = event.getY();
+    } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP
+        && dismiss != null
+        && Math.hypot(event.getX() - downX, event.getY() - downY) > Ui.dp(getContext(), 64)) {
+      android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
+      cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+      super.dispatchTouchEvent(cancel);
+      cancel.recycle();
+      dismiss.run();
+      return true;
+    }
+    return super.dispatchTouchEvent(event);
+  }
+
   void recording(boolean active) {
     dot.setVisibility(active ? VISIBLE : GONE);
     meter.setVisibility(active ? VISIBLE : GONE);
@@ -56,10 +129,29 @@ final class RecordingPill extends LinearLayout {
     meter.level(value);
   }
 
+  void resolving() {
+    cancel.setVisibility(GONE);
+    if (edit != null) edit.setVisibility(GONE);
+    if (confirm != null) confirm.setVisibility(GONE);
+    label.setOnClickListener(null);
+    dismiss = null;
+    pause = null;
+    showProgress = false;
+    invalidate();
+  }
+
   void terminal(String text) {
     recording(false);
     label(text);
     cancel.setVisibility(GONE);
+    label.setOnClickListener(null);
+    label.setContentDescription(null);
+    if (edit != null) edit.setVisibility(GONE);
+    if (confirm != null) confirm.setVisibility(GONE);
+    showProgress = false;
+    invalidate();
+    dismiss = null;
+    pause = null;
   }
 
   private static final class Meter extends View {

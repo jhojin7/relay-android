@@ -62,6 +62,11 @@ final class Prefs {
     return get(c).getBoolean("keep_recordings", false);
   }
 
+  static int countdownMillis(Context c) {
+    int value = get(c).getInt("countdown_ms", 1500);
+    return value == 0 || value == 1000 || value == 2000 || value == 3000 ? value : 1500;
+  }
+
   static void copy(Context c, String text) {
     ((ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE))
         .setPrimaryClip(ClipData.newPlainText("Relay transcript", text));

@@ -29,6 +29,40 @@ public final class RecordingTests {
     }
   }
 
+  String shellOutput(String command) throws Exception {
+    try (ParcelFileDescriptor fd =
+            i.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+                .executeShellCommand(command);
+        FileInputStream input = new FileInputStream(fd.getFileDescriptor())) {
+      return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+  }
+
+  void foreignEditor() throws Exception {
+    shell("am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity");
+    await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+    Thread.sleep(400);
+  }
+
+  void clipboardEquals(String expected) throws Exception {
+    i.runOnMainSync(() -> activity.finish());
+    activity =
+        i.startActivitySync(
+            new Intent(context, AccessibilityFixtureActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    i.runOnMainSync(
+        () ->
+            assertEquals(
+                expected,
+                context
+                    .getSystemService(ClipboardManager.class)
+                    .getPrimaryClip()
+                    .getItemAt(0)
+                    .getText()
+                    .toString()));
+  }
+
   void await(BooleanSupplier condition) throws Exception {
     long end = SystemClock.uptimeMillis() + 15000;
     while (!condition.getAsBoolean() && SystemClock.uptimeMillis() < end) Thread.sleep(50);
@@ -48,6 +82,9 @@ public final class RecordingTests {
     RecordingService.engineFactory = (c, listener) -> new DictationEngine(c, listener, speech);
     shell("pm grant com.hush.voice android.permission.RECORD_AUDIO");
     shell("pm grant com.hush.voice android.permission.POST_NOTIFICATIONS");
+    shell("settings put secure enabled_accessibility_services null");
+    shell("settings put secure accessibility_enabled 0");
+    await(() -> RelayAccessibilityService.connected() == null);
     shell("appops set com.hush.voice ACCESS_RESTRICTED_SETTINGS allow");
     shell(
         "settings put secure enabled_accessibility_services"
@@ -69,6 +106,9 @@ public final class RecordingTests {
           if (activity != null) activity.finish();
         });
     await(() -> RecordingService.current == null);
+    shell(
+        "am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario"
+            + " finish");
     RecordingService.engineFactory = original;
     shell("settings put secure enabled_accessibility_services null");
     shell("settings put secure accessibility_enabled 0");
@@ -89,6 +129,224 @@ public final class RecordingTests {
       bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output);
     }
     bitmap.recycle();
+  }
+
+  private boolean foreignText(String text) {
+    android.view.accessibility.AccessibilityNodeInfo root =
+        i.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+            .getRootInActiveWindow();
+    if (root == null) return false;
+    for (android.view.accessibility.AccessibilityNodeInfo node :
+        root.findAccessibilityNodeInfosByText(text))
+      if (text.contentEquals(node.getText())) return true;
+    return false;
+  }
+
+  public void testReadyPastesOnceAndChangedFieldCopies() throws Exception {
+    shell("am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity");
+    await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+    Thread.sleep(400);
+    Prefs.get(context).edit().putInt("countdown_ms", 1000).commit();
+    invoke();
+    RecordingOverlay first = RecordingService.current;
+    assertNotNull(first.target);
+    i.runOnMainSync(() -> speech.result("INSERT"));
+    i.runOnMainSync(
+        () -> {
+          RelayAccessibilityService service = RelayAccessibilityService.connected();
+          assertEquals(first.target, service.captureTarget());
+          assertNotNull(service.getInputMethod().getCurrentInputConnection());
+          assertFalse(first.pill.hasWindowFocus());
+        });
+    assertTrue(
+        shellOutput("dumpsys window")
+            .lines()
+            .anyMatch(
+                line ->
+                    line.contains("mCurrentFocus=")
+                        && line.contains(
+                            "com.hush.voice.test/com.hush.voice.PasteFixtureActivity")));
+    assertTrue(shellOutput("dumpsys input_method").contains("mInputShown=true"));
+    // Let the bar expire without pressing confirm, then challenge the paste-once guard.
+    await(() -> foreignText("before INSERT after"));
+    i.runOnMainSync(
+        () -> {
+          first.confirm();
+          first.confirm();
+        });
+    await(() -> foreignText("before INSERT after"));
+    assertTrue(shellOutput("dumpsys input_method").contains("mInputShown=true"));
+    await(() -> RecordingService.current == null);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").size() == 1);
+    }
+
+    speech = new HushTests.Fake();
+    Prefs.get(context).edit().putInt("countdown_ms", 0).commit();
+    invoke();
+    RecordingOverlay second = RecordingService.current;
+    assertNotNull(second.target);
+    shell(
+        "am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario"
+            + " changed");
+    Thread.sleep(300);
+    i.runOnMainSync(
+        () -> {
+          speech.result("FALLBACK");
+          second.confirm();
+        });
+    await(() -> RecordingService.current == null);
+    assertTrue(foreignText("before INSERT after"));
+    assertFalse(foreignText("FALLBACK"));
+    // Android blocks clipboard reads while Relay is backgrounded; bring its fixture forward.
+    i.runOnMainSync(() -> activity.finish());
+    activity =
+        i.startActivitySync(
+            new Intent(context, AccessibilityFixtureActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    i.runOnMainSync(
+        () -> {
+          android.content.ClipData clip =
+              context.getSystemService(ClipboardManager.class).getPrimaryClip();
+          assertNotNull(clip);
+          assertEquals("FALLBACK", clip.getItemAt(0).getText().toString());
+        });
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").size() == 2);
+    }
+  }
+
+  public void testReadyTouchPauseSwipeAndStopSaveWithoutCopy() throws Exception {
+    i.runOnMainSync(() -> Prefs.copy(context, "clipboard sentinel"));
+    for (int mode = 0; mode < 5; mode++) {
+      foreignEditor();
+      speech = new HushTests.Fake();
+      Prefs.get(context).edit().putInt("countdown_ms", mode >= 3 ? 0 : 1000).commit();
+      invoke();
+      RecordingOverlay overlay = RecordingService.current;
+      i.runOnMainSync(
+          () -> {
+            speech.result("Synthetic saved ready text");
+            long now = SystemClock.uptimeMillis();
+            android.view.MotionEvent down = android.view.MotionEvent.obtain(now, now, 0, 1, 1, 0);
+            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(now, now, 3, 1, 1, 0);
+            overlay.pill.dispatchTouchEvent(down);
+            overlay.pill.dispatchTouchEvent(cancel);
+            down.recycle();
+            cancel.recycle();
+          });
+      Thread.sleep(1300);
+      assertTrue(RecordingService.current == overlay);
+      try (NoteStore store = new NoteStore(context)) {
+        assertTrue(store.list("").size() == mode);
+      }
+      if (mode == 0 || mode == 3) {
+        shell("input keyevent 223");
+      } else if (mode == 1) {
+        i.runOnMainSync(
+            () -> {
+              long now = SystemClock.uptimeMillis();
+              android.view.MotionEvent down =
+                  android.view.MotionEvent.obtain(now, now, 0, 10, 10, 0);
+              android.view.MotionEvent up =
+                  android.view.MotionEvent.obtain(now, now + 100, 1, 300, 10, 0);
+              overlay.pill.dispatchTouchEvent(down);
+              overlay.pill.dispatchTouchEvent(up);
+              down.recycle();
+              up.recycle();
+            });
+      } else {
+        Notification.Action action =
+            context
+                .getSystemService(NotificationManager.class)
+                .getActiveNotifications()[0]
+                .getNotification()
+                .actions[0];
+        action.actionIntent.send();
+      }
+      await(() -> RecordingService.current == null);
+      shell("input keyevent 224");
+      shell("wm dismiss-keyguard");
+      await(() -> foreignText("before  after"));
+      await(
+          () ->
+              context.getSystemService(NotificationManager.class).getActiveNotifications().length
+                  == 0);
+      clipboardEquals("clipboard sentinel");
+      try (NoteStore store = new NoteStore(context)) {
+        assertTrue(store.list("").size() == mode + 1);
+      }
+    }
+  }
+
+  public void testReadyConfirmRacesExpiryOnce() throws Exception {
+    foreignEditor();
+    Prefs.get(context).edit().putInt("countdown_ms", 1000).commit();
+    invoke();
+    RecordingOverlay overlay = RecordingService.current;
+    i.runOnMainSync(
+        () -> {
+          speech.result("RACE");
+          new Handler(Looper.getMainLooper())
+              .postDelayed(
+                  () -> {
+                    overlay.confirm();
+                    overlay.confirm();
+                  },
+                  1000);
+        });
+    await(() -> RecordingService.current == null);
+    assertTrue(foreignText("before RACE after"));
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").size() == 1);
+    }
+  }
+
+  public void testReadyResolveFailureKeepsRecoverableText() throws Exception {
+    Prefs.get(context).edit().putInt("countdown_ms", 0).commit();
+    invoke();
+    i.runOnMainSync(() -> speech.result("Synthetic recoverable ready text"));
+    try (NoteStore store = new NoteStore(context)) {
+      store
+          .getWritableDatabase()
+          .execSQL(
+              "CREATE TRIGGER fail_ready BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT,"
+                  + " 'Synthetic failure'); END");
+      try {
+        RecordingOverlay overlay = RecordingService.current;
+        i.runOnMainSync(
+            () -> {
+              overlay.saveWithoutPaste();
+              overlay.confirm();
+            });
+        await(() -> RecordingService.current == null);
+        assertTrue(store.list("").isEmpty());
+      } finally {
+        store.getWritableDatabase().execSQL("DROP TRIGGER fail_ready");
+      }
+      assertTrue(store.recoverDraft());
+      assertFalse(store.recoverDraft());
+      assertEquals("Synthetic recoverable ready text", store.list("").get(0).text);
+    }
+  }
+
+  public void testReadyOffWaitsAndDiscardWritesNothing() throws Exception {
+    Prefs.get(context).edit().putInt("countdown_ms", 0).commit();
+    invoke();
+    i.runOnMainSync(() -> speech.result("Synthetic pending ready text"));
+    Thread.sleep(1800);
+    screenshot("pill-ready-off-synthetic");
+    assertNotNull(RecordingService.current);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").isEmpty());
+    }
+    i.runOnMainSync(() -> RecordingService.current.discard());
+    await(() -> RecordingService.current == null);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").isEmpty());
+      assertTrue(store.pending().isEmpty());
+    }
   }
 
   public void testAssistantPillSavesAndCopiesOnce() throws Exception {
@@ -147,6 +405,12 @@ public final class RecordingTests {
           speech.partial("Synthetic relay transcript");
           speech.result("Synthetic relay transcript");
         });
+    await(
+        () -> {
+          try (NoteStore store = new NoteStore(context)) {
+            return store.list("").size() == 1;
+          }
+        });
     i.runOnMainSync(
         () -> {
           try (NoteStore store = new NoteStore(context)) {
@@ -197,9 +461,9 @@ public final class RecordingTests {
   }
 
   public void testCloudPillCancelDeletesAudioAndFailureKeepsAudio() throws Exception {
-    Prefs.get(context).edit().putString("provider", "groq").commit();
+    Prefs.get(context).edit().putString("provider", "groq").putInt("countdown_ms", 0).commit();
     CredentialStore.put(context, Prefs.GROQ_URL, "test-only-token");
-    for (int scenario = 0; scenario < 5; scenario++) {
+    for (int scenario = 0; scenario < 6; scenario++) {
       if (scenario >= 3) {
         try (NoteStore store = new NoteStore(context)) {
           for (NoteStore.Pending pending : store.pending()) store.removePending(pending.id);
@@ -226,6 +490,23 @@ public final class RecordingTests {
         i.runOnMainSync(engine[0]::stop);
         await(CloudJobs::any);
         if (scenario == 1) i.runOnMainSync(() -> RecordingService.current.discard());
+        if (scenario == 3) {
+          await(
+              () ->
+                  !CloudJobs.any()
+                      && RecordingService.current != null
+                      && find(RecordingService.current.pill, "✓") != null);
+          i.runOnMainSync(() -> RecordingService.current.confirm());
+        }
+        if (scenario == 5) {
+          await(
+              () ->
+                  !CloudJobs.any()
+                      && RecordingService.current != null
+                      && find(RecordingService.current.pill, "✓") != null);
+          assertTrue(CloudJobs.directory(context).listFiles().length > 0);
+          i.runOnMainSync(() -> RecordingService.current.discard());
+        }
         if (scenario == 4)
           i.runOnMainSync(() -> context.stopService(new Intent(context, RecordingService.class)));
       }
@@ -236,8 +517,9 @@ public final class RecordingTests {
                   && !engine[0].busy()
                   && !RecordingOwnership.capturing());
       try (NoteStore store = new NoteStore(context)) {
-        assertTrue(store.list("").size() == (scenario == 4 ? 2 : scenario == 3 ? 1 : 0));
-        if (scenario >= 3) assertEquals("Synthetic cloud words", store.list("").get(0).text);
+        assertTrue(store.list("").size() == (scenario >= 4 ? 2 : scenario == 3 ? 1 : 0));
+        if (scenario == 3 || scenario == 4)
+          assertEquals("Synthetic cloud words", store.list("").get(0).text);
         if (scenario == 2) {
           assertTrue(store.pending().size() == 1);
           assertEquals("failed", store.pending().get(0).state);
