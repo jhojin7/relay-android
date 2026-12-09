@@ -28,7 +28,7 @@ public final class NoteStore extends SQLiteOpenHelper {
   }
 
   public NoteStore(Context c) {
-    super(c.getApplicationContext(), "hush.db", null, 4);
+    super(c.getApplicationContext(), "hush.db", null, 5);
     context = c.getApplicationContext();
   }
 
@@ -64,7 +64,7 @@ public final class NoteStore extends SQLiteOpenHelper {
     db.execSQL(
         "CREATE TABLE transcript_drafts (id TEXT PRIMARY KEY, created INTEGER NOT NULL, text TEXT"
             + " NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL, pending_id TEXT UNIQUE,"
-            + " owner TEXT NOT NULL)");
+            + " owner TEXT NOT NULL, final_text TEXT)");
   }
 
   @Override
@@ -80,6 +80,8 @@ public final class NoteStore extends SQLiteOpenHelper {
     if (from < 4) {
       db.execSQL("ALTER TABLE notes ADD COLUMN original_text TEXT");
       createTranscriptDrafts(db);
+    } else if (from < 5) {
+      db.execSQL("ALTER TABLE transcript_drafts ADD COLUMN final_text TEXT");
     }
   }
 
@@ -217,9 +219,15 @@ public final class NoteStore extends SQLiteOpenHelper {
     try (Cursor c =
         getReadableDatabase()
             .rawQuery(
-                "SELECT id,text FROM transcript_drafts WHERE pending_id=?",
+                "SELECT id,text,final_text FROM transcript_drafts WHERE pending_id=?",
                 new String[] {pendingId})) {
-      return c.moveToFirst() ? new TranscriptDraft(context, c.getString(0), c.getString(1)) : null;
+      return c.moveToFirst()
+          ? new TranscriptDraft(
+              context,
+              c.getString(0),
+              c.getString(1),
+              c.isNull(2) ? c.getString(1) : c.getString(2))
+          : null;
     }
   }
 
@@ -271,6 +279,12 @@ public final class NoteStore extends SQLiteOpenHelper {
     v.put("pending_id", pendingId);
     v.put("owner", PROCESS);
     db.insertOrThrow("transcript_drafts", null, v);
+  }
+
+  void editDraft(String id, String text) {
+    ContentValues values = new ContentValues();
+    values.put("final_text", text);
+    getWritableDatabase().update("transcript_drafts", values, "id=?", new String[] {id});
   }
 
   // Called under STORAGE_LOCK. File removal follows the successful SQLite transaction.
@@ -349,15 +363,21 @@ public final class NoteStore extends SQLiteOpenHelper {
       }
       List<TranscriptDraft> interrupted = new ArrayList<>();
       try (Cursor c =
-          getReadableDatabase().rawQuery("SELECT id,text,owner FROM transcript_drafts", null)) {
+          getReadableDatabase()
+              .rawQuery("SELECT id,text,owner,final_text FROM transcript_drafts", null)) {
         while (c.moveToNext()) {
           if (!PROCESS.equals(c.getString(2)) || !liveDrafts.contains(c.getString(0)))
-            interrupted.add(new TranscriptDraft(context, c.getString(0), c.getString(1)));
+            interrupted.add(
+                new TranscriptDraft(
+                    context,
+                    c.getString(0),
+                    c.getString(1),
+                    c.isNull(3) ? c.getString(1) : c.getString(3)));
         }
       }
       for (TranscriptDraft draft : interrupted) {
         try {
-          if (draft.resolve(draft.receivedText) > 0) recovered = true;
+          if (draft.resolve(draft.finalText()) > 0) recovered = true;
         } catch (RuntimeException e) {
           // Keep the draft row for the next launch; one failing draft must not block the rest.
         }

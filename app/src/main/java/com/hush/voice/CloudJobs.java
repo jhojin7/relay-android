@@ -17,13 +17,13 @@ final class CloudJobs {
     default void ready(TranscriptDraft draft) {
       long id;
       try {
-        id = draft.resolve(draft.receivedText);
+        id = draft.resolve(draft.finalText());
       } catch (RuntimeException e) {
         failed("Couldn't save the transcription. Audio is kept locally.");
         return;
       }
       if (id > 0) {
-        complete(draft.receivedText, id);
+        complete(draft.finalText(), id);
       } else failed("Recording is no longer pending.");
     }
   }

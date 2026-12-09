@@ -42,7 +42,24 @@ public final class RecordingTests {
     shell("am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity");
     await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
     await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
-    Thread.sleep(400);
+    awaitTargetSelection(7, 7);
+    await(() -> node("Start dictation") != null);
+    stableButtonBounds();
+  }
+
+  private void awaitTargetSelection(int start, int end) throws Exception {
+    await(
+        () -> {
+          RelayAccessibilityService service = RelayAccessibilityService.connected();
+          RelayAccessibilityService.Field field = service.captureTarget();
+          return field != null
+              && field.selectionStart == start
+              && field.selectionEnd == end
+              && service.getInputMethod() != null
+              && service.getInputMethod().getCurrentInputEditorInfo() != null
+              && field.packageName.equals(
+                  service.getInputMethod().getCurrentInputEditorInfo().packageName);
+        });
   }
 
   void clipboardEquals(String expected) throws Exception {
@@ -113,12 +130,23 @@ public final class RecordingTests {
         });
     await(() -> RecordingService.current == null);
     shell(
-        "am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario"
-            + " finish");
+        "am start -W -f 0x10008000 -n"
+            + " com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario finish");
     shell("input keyevent 3");
+    await(
+        () -> {
+          try {
+            String activities = shellOutput("dumpsys activity activities");
+            return !activities.contains("com.hush.voice.FloatingFixtureActivity")
+                && !activities.contains("com.hush.voice.PasteFixtureActivity");
+          } catch (Exception failure) {
+            throw new RuntimeException(failure);
+          }
+        });
     RecordingService.engineFactory = original;
     shell("settings put secure enabled_accessibility_services null");
     shell("settings put secure accessibility_enabled 0");
+    await(() -> RelayAccessibilityService.connected() == null);
   }
 
   void invoke() throws Exception {
@@ -189,8 +217,32 @@ public final class RecordingTests {
   private void externalEditor() throws Exception {
     shell(
         "am start -W -f 0x10008000 -n com.hush.voice.test/com.hush.voice.FloatingFixtureActivity");
-    tapNode("External editor");
     await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+  }
+
+  public void testForeignFixtureOpensKeyboardAfterWindowFocus() throws Exception {
+    shell(
+        "am start -W -f 0x10008000 -n com.hush.voice.test/com.hush.voice.FloatingFixtureActivity");
+    // No early coordinate tap: the fixture must open its editor after gaining window focus.
+    await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+  }
+
+  public void testFixtureTeardownRemovesForeignTask() throws Exception {
+    externalEditor();
+    RecordingEditor editor = startEditing("unfinished correction").editor;
+    tearDown();
+    try {
+      assertFalse(editor.isAttachedToWindow());
+      String activities = shellOutput("dumpsys activity activities");
+      assertFalse(activities.contains("com.hush.voice.FloatingFixtureActivity"));
+      assertFalse(activities.contains("com.hush.voice.PasteFixtureActivity"));
+      assertNull(RecordingService.current);
+      assertNull(node("Transcript editor"));
+    } finally {
+      setUp();
+    }
   }
 
   public void testFloatingButtonKeyboardPasswordsAndOwnApp() throws Exception {
@@ -371,6 +423,355 @@ public final class RecordingTests {
         root.findAccessibilityNodeInfosByText(text))
       if (text.contentEquals(node.getText())) return true;
     return false;
+  }
+
+  private void editText(String value) throws Exception {
+    await(
+        () ->
+            RecordingService.current != null
+                && RecordingService.current.editor != null
+                && RecordingService.current.editor.input.hasWindowFocus());
+    i.runOnMainSync(
+        () -> {
+          android.widget.EditText input = RecordingService.current.editor.input;
+          assertTrue(input.isFocused());
+          input.selectAll();
+        });
+    shell("input text " + value.replace(" ", "%s"));
+    await(() -> value.equals(RecordingService.current.editor.input.getText().toString()));
+  }
+
+  private void awaitEditorAboveKeyboard(RecordingOverlay overlay) throws Exception {
+    await(
+        () -> {
+          java.util.concurrent.atomic.AtomicBoolean above =
+              new java.util.concurrent.atomic.AtomicBoolean();
+          i.runOnMainSync(
+              () -> {
+                int[] position = new int[2];
+                overlay.editor.getLocationOnScreen(position);
+                above.set(
+                    overlay.editor.getHeight() > 0
+                        && position[1] + overlay.editor.getHeight()
+                            <= RelayAccessibilityService.connected().state().keyboardTop);
+              });
+          return above.get();
+        });
+  }
+
+  public void testEditorRestoresCursorAndSavesBothVersionsOnce() throws Exception {
+    foreignEditor();
+    Prefs.get(context).edit().putInt("countdown_ms", 1000).commit();
+    invoke();
+    RecordingOverlay overlay = RecordingService.current;
+    i.runOnMainSync(
+        () -> {
+          speech.result("wrong word");
+          find(overlay.pill, "✎").performClick();
+        });
+    editText("edited word");
+    assertTrue(shellOutput("dumpsys input_method").contains("mInputShown=true"));
+    awaitEditorAboveKeyboard(overlay);
+    Thread.sleep(1200);
+    assertTrue(RecordingService.current == overlay);
+    screenshot("pill-editor-synthetic");
+    i.runOnMainSync(
+        () -> {
+          overlay.confirm();
+          android.view.View label = find(overlay.pill, "edited word");
+          assertFalse(label.isClickable());
+          assertNull(label.getContentDescription());
+          overlay.confirm();
+        });
+    await(() -> RecordingService.current == null);
+    assertTrue(foreignText("before edited word after"));
+    try (NoteStore store = new NoteStore(context)) {
+      assertEquals(1, store.list("").size());
+      assertEquals("wrong word", store.list("").get(0).originalText);
+      assertEquals("edited word", store.list("").get(0).text);
+    }
+  }
+
+  private RecordingOverlay startEditing(String originalText) throws Exception {
+    Prefs.get(context).edit().putInt("countdown_ms", 0).commit();
+    invoke();
+    RecordingOverlay overlay = RecordingService.current;
+    i.runOnMainSync(
+        () -> {
+          speech.result(originalText);
+          find(overlay.pill, originalText).performClick();
+        });
+    await(() -> overlay.editor != null && overlay.editor.input.hasWindowFocus());
+    await(() -> node("Start dictation") == null);
+    i.runOnMainSync(
+        () -> {
+          RelayAccessibilityService.Field field =
+              RelayAccessibilityService.connected().captureTarget();
+          assertTrue(field == null || !context.getPackageName().equals(field.packageName));
+          assertEquals(originalText, overlay.editor.input.getText().toString());
+          assertEquals(originalText.length(), overlay.editor.input.getSelectionStart());
+          assertEquals(originalText.length(), overlay.editor.input.getSelectionEnd());
+          assertFalse(
+              RelayAccessibilityService.eligible(
+                  overlay.editor.input.createAccessibilityNodeInfo(),
+                  name -> context.getPackageName().contentEquals(name)));
+        });
+    return overlay;
+  }
+
+  public void testBlankEditorCannotPasteAndBackKeepsOriginal() throws Exception {
+    foreignEditor();
+    RecordingOverlay overlay = startEditing("received text");
+    for (String blank : new String[] {"", "   \n"}) {
+      i.runOnMainSync(() -> overlay.editor.input.setText(blank));
+      i.runOnMainSync(
+          () -> {
+            android.view.View accept = find(overlay.editor, "✓");
+            assertFalse(accept.isEnabled());
+            assertFalse(accept.createAccessibilityNodeInfo().isEnabled());
+            overlay.confirm();
+            assertTrue(overlay.editor != null);
+          });
+    }
+    shell("input keyevent 4");
+    await(() -> RecordingService.current == null);
+    assertTrue(foreignText("before  after"));
+    try (NoteStore store = new NoteStore(context)) {
+      assertEquals(1, store.list("").size());
+      assertEquals("received text", store.list("").get(0).text);
+      assertEquals("received text", store.list("").get(0).originalText);
+    }
+  }
+
+  public void testEditorDebouncesDraftWritesAndFlushesLatestOnClose() throws Exception {
+    RecordingOverlay overlay = startEditing("received");
+    i.runOnMainSync(
+        () -> {
+          overlay.editor.input.setText("first");
+          overlay.editor.input.setText("latest correction");
+          try (NoteStore store = new NoteStore(context);
+              android.database.Cursor c =
+                  store
+                      .getReadableDatabase()
+                      .rawQuery("SELECT final_text FROM transcript_drafts", null)) {
+            assertTrue(c.moveToFirst());
+            assertTrue(c.isNull(0));
+          }
+        });
+    await(
+        () -> {
+          try (NoteStore store = new NoteStore(context);
+              android.database.Cursor c =
+                  store
+                      .getReadableDatabase()
+                      .rawQuery("SELECT final_text FROM transcript_drafts", null)) {
+            return c.moveToFirst() && "latest correction".equals(c.getString(0));
+          }
+        });
+    i.runOnMainSync(
+        () -> {
+          overlay.editor.input.setText("last keystroke");
+          overlay.close();
+        });
+    try (NoteStore store = new NoteStore(context)) {
+      assertEquals("last keystroke", store.list("").get(0).text);
+    }
+  }
+
+  public void testSelectionDragInsideEditorDoesNotDismiss() throws Exception {
+    RecordingOverlay overlay = startEditing("received text with enough words to select");
+    i.runOnMainSync(
+        () -> {
+          RecordingEditor editor = overlay.editor;
+          editor.input.selectAll();
+          long now = SystemClock.uptimeMillis();
+          float x = editor.input.getLeft() + 4;
+          float y = editor.input.getTop() + 10;
+          android.view.MotionEvent down = android.view.MotionEvent.obtain(now, now, 0, x, y, 0);
+          android.view.MotionEvent up =
+              android.view.MotionEvent.obtain(now, now + 700, 1, x + Ui.dp(context, 150), y, 0);
+          editor.dispatchTouchEvent(down);
+          editor.dispatchTouchEvent(up);
+          down.recycle();
+          up.recycle();
+          assertTrue(overlay.editor == editor);
+          assertTrue(editor.isAttachedToWindow());
+          overlay.discard();
+        });
+  }
+
+  public void testEditorLongTranscriptScrollsAboveKeyboard() throws Exception {
+    foreignEditor();
+    shell("input keyevent 4");
+    await(() -> !RelayAccessibilityService.connected().state().keyboardVisible);
+    RecordingOverlay overlay = startEditing("received");
+    await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    assertTrue(shellOutput("dumpsys input_method").contains("mInputShown=true"));
+    String lines = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight";
+    i.runOnMainSync(() -> overlay.editor.input.setText(lines));
+    i.waitForIdleSync();
+    awaitEditorAboveKeyboard(overlay);
+    i.runOnMainSync(
+        () -> {
+          android.widget.EditText input = overlay.editor.input;
+          assertTrue(input.getLineCount() >= 8);
+          assertTrue(
+              input.getHeight()
+                  < input.getLayout().getHeight()
+                      + input.getCompoundPaddingTop()
+                      + input.getCompoundPaddingBottom());
+          int[] location = new int[2];
+          overlay.editor.getLocationOnScreen(location);
+          assertTrue(
+              location[1] + overlay.editor.getHeight()
+                  <= RelayAccessibilityService.connected().state().keyboardTop);
+          overlay.saveWithoutPaste();
+        });
+    await(() -> RecordingService.current == null);
+    assertTrue(foreignText("before  after"));
+    try (NoteStore store = new NoteStore(context)) {
+      assertEquals(lines, store.list("").get(0).text);
+    }
+  }
+
+  public void testEditorSelectionReplacement() throws Exception {
+    shell(
+        "am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario"
+            + " selection");
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
+    await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+    awaitTargetSelection(7, 12);
+    await(() -> node("Start dictation") != null);
+    stableButtonBounds();
+    RecordingOverlay overlay = startEditing("wrong");
+    editText("correct");
+    i.runOnMainSync(() -> find(overlay.editor, "✓").performClick());
+    await(() -> RecordingService.current == null);
+    assertTrue(foreignText("before correct after"));
+  }
+
+  public void testEditorChangedTargetCopiesWithoutPaste() throws Exception {
+    foreignEditor();
+    RecordingOverlay overlay = startEditing("received");
+    editText("corrected fallback");
+    shell(
+        "am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario"
+            + " changed");
+    await(
+        () -> {
+          android.view.accessibility.AccessibilityNodeInfo field = node("Replacement target");
+          return field != null && field.isFocused();
+        });
+    i.runOnMainSync(overlay::confirm);
+    await(() -> RecordingService.current == null);
+    assertTrue(foreignText("before  after"));
+    assertFalse(foreignText("corrected fallback"));
+    clipboardEquals("corrected fallback");
+  }
+
+  public void testEditorBackSwipeScreenOffAndStopSaveWithoutPaste() throws Exception {
+    i.runOnMainSync(() -> Prefs.copy(context, "clipboard sentinel"));
+    for (int mode = 0; mode < 8; mode++) {
+      foreignEditor();
+      speech = new HushTests.Fake();
+      RecordingOverlay overlay = startEditing("received text");
+      editText("corrected text");
+      if (mode >= 4) i.runOnMainSync(() -> overlay.editor.input.setText("   "));
+      int exit = mode % 4;
+      if (exit == 0) shell("input keyevent 4");
+      else if (exit == 1) {
+        i.runOnMainSync(
+            () -> {
+              long now = SystemClock.uptimeMillis();
+              android.view.MotionEvent down =
+                  android.view.MotionEvent.obtain(now, now, 0, 10, 10, 0);
+              android.view.MotionEvent up =
+                  android.view.MotionEvent.obtain(now, now + 100, 1, Ui.dp(context, 200), 10, 0);
+              overlay.editor.dispatchTouchEvent(down);
+              overlay.editor.dispatchTouchEvent(up);
+              down.recycle();
+              up.recycle();
+            });
+      } else if (exit == 2) shell("input keyevent 223");
+      else
+        context
+            .getSystemService(NotificationManager.class)
+            .getActiveNotifications()[0]
+            .getNotification()
+            .actions[0]
+            .actionIntent
+            .send();
+      await(() -> RecordingService.current == null);
+      shell("input keyevent 224");
+      shell("wm dismiss-keyguard");
+      await(() -> foreignText("before  after"));
+      clipboardEquals("clipboard sentinel");
+      try (NoteStore store = new NoteStore(context)) {
+        assertEquals(mode + 1, store.list("").size());
+        assertEquals("received text", store.list("").get(0).originalText);
+        assertEquals(mode >= 4 ? "received text" : "corrected text", store.list("").get(0).text);
+      }
+    }
+  }
+
+  public void testEditedTextSurvivesFailedResolve() throws Exception {
+    RecordingOverlay overlay = startEditing("received text");
+    editText("durable correction");
+    try (NoteStore store = new NoteStore(context)) {
+      store
+          .getWritableDatabase()
+          .execSQL(
+              "CREATE TRIGGER fail_edit BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'Synthetic"
+                  + " failure'); END");
+      try {
+        i.runOnMainSync(overlay::confirm);
+        await(() -> RecordingService.current == null);
+        assertTrue(store.list("").isEmpty());
+        try (android.database.Cursor row =
+            store
+                .getReadableDatabase()
+                .rawQuery("SELECT text,final_text FROM transcript_drafts", null)) {
+          assertTrue(row.moveToFirst());
+          assertEquals("received text", row.getString(0));
+          assertEquals("durable correction", row.getString(1));
+        }
+      } finally {
+        store.getWritableDatabase().execSQL("DROP TRIGGER fail_edit");
+      }
+      assertTrue(store.recoverDraft());
+      assertEquals("durable correction", store.list("").get(0).text);
+      assertEquals("received text", store.list("").get(0).originalText);
+      assertFalse(store.recoverDraft());
+    }
+  }
+
+  public void testEditorDiscardDeletesCloudAudioWithoutNote() throws Exception {
+    foreignEditor();
+    invoke();
+    RecordingOverlay overlay = RecordingService.current;
+    File audio = new File(CloudJobs.directory(context), "synthetic-edit.wav");
+    try (WavFile wav = new WavFile(audio)) {
+      wav.write(new short[1600], 1600);
+    }
+    try (NoteStore store = new NoteStore(context)) {
+      NoteStore.Pending pending =
+          new NoteStore.Pending(
+              "edit-discard", 1000, audio.getName(), Prefs.GROQ_URL, "model", "en-US", 1, "ready");
+      store.addPending(pending);
+      TranscriptDraft draft = store.preparePending(pending, "received cloud text");
+      i.runOnMainSync(
+          () -> {
+            overlay.ready(draft, false);
+            overlay.beginEditing();
+          });
+      editText("discarded correction");
+      i.runOnMainSync(() -> find(overlay.editor, "✕").performClick());
+      await(() -> RecordingService.current == null);
+      assertFalse(audio.exists());
+      assertTrue(store.list("").isEmpty());
+      assertTrue(store.pending().isEmpty());
+      assertFalse(store.recoverDraft());
+    }
   }
 
   public void testReadyPastesOnceAndChangedFieldCopies() throws Exception {

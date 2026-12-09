@@ -376,7 +376,7 @@ public final class CloudTests {
     db.setVersion(1);
     db.close();
     try (NoteStore s = new NoteStore(context)) {
-      assertEquals(4, s.getReadableDatabase().getVersion());
+      assertEquals(5, s.getReadableDatabase().getVersion());
       assertEquals("Existing Hush transcript", s.list("").get(0).text);
       assertNull(s.list("").get(0).originalText);
       assertEquals(0, s.evaluationCount());
@@ -410,7 +410,7 @@ public final class CloudTests {
     db.setVersion(2);
     db.close();
     try (NoteStore s = new NoteStore(context)) {
-      assertEquals(4, s.getReadableDatabase().getVersion());
+      assertEquals(5, s.getReadableDatabase().getVersion());
       assertEquals("Relay transcript", s.list("").get(0).text);
       assertNull(s.list("").get(0).originalText);
       assertEquals(9L, s.list("").get(0).id);
@@ -422,6 +422,31 @@ public final class CloudTests {
     }
     CloudJobs.recover(context);
     assertTrue(audio.exists());
+  }
+
+  public void testVersionFourUpgradePreservesNotesAndInterruptedTranscript() {
+    try (NoteStore store = new NoteStore(context)) {
+      store.save("existing note", "en-US", 3);
+      android.database.sqlite.SQLiteDatabase db = store.getWritableDatabase();
+      db.execSQL("DROP TABLE transcript_drafts");
+      db.execSQL(
+          "CREATE TABLE transcript_drafts (id TEXT PRIMARY KEY, created INTEGER NOT NULL, text TEXT"
+              + " NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL, pending_id TEXT"
+              + " UNIQUE, owner TEXT NOT NULL)");
+      db.execSQL(
+          "INSERT INTO transcript_drafts VALUES('legacy-draft',1000,'interrupted"
+              + " transcript','en-US',2,NULL,'previous-process')");
+      db.setVersion(4);
+    }
+    try (NoteStore store = new NoteStore(context)) {
+      assertEquals(5, store.getReadableDatabase().getVersion());
+      assertEquals("existing note", store.list("").get(0).text);
+      assertTrue(store.recoverDraft());
+      assertEquals(2, store.list("").size());
+      assertEquals("interrupted transcript", store.list("").get(1).text);
+      assertEquals("interrupted transcript", store.list("").get(1).originalText);
+      assertFalse(store.recoverDraft());
+    }
   }
 
   public void testVersionThreeUpgradePreservesAllData() throws Exception {
@@ -453,7 +478,7 @@ public final class CloudTests {
       db.setVersion(3);
     }
     try (NoteStore s = new NoteStore(context)) {
-      assertEquals(4, s.getReadableDatabase().getVersion());
+      assertEquals(5, s.getReadableDatabase().getVersion());
       assertEquals(9L, s.list("").get(0).id);
       assertEquals("Edited transcript", s.list("").get(0).text);
       assertEquals(1000L, s.list("").get(0).created);

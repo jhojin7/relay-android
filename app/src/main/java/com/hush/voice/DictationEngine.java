@@ -28,13 +28,13 @@ final class DictationEngine implements RecognitionListener, DictationController 
     default void ready(TranscriptDraft draft, boolean provisional) {
       long id;
       try {
-        id = draft.resolve(draft.receivedText);
+        id = draft.resolve(draft.finalText());
       } catch (RuntimeException e) {
         error("Couldn't save the transcription. Your draft will appear when Relay reopens.");
         return;
       }
       if (id > 0) {
-        saved(draft.receivedText, id, provisional);
+        saved(draft.finalText(), id, provisional);
       } else error("Recording is no longer pending.");
     }
 
