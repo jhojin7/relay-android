@@ -135,10 +135,12 @@ public final class RecordingService extends Service {
                 if (generation == invocation) {
                   overlay = null;
                   current = null;
+                  RelayAccessibilityService.notifyListeners();
                   stopSelfResult(latestStartId);
                 }
               });
       current = overlay;
+      RelayAccessibilityService.notifyListeners();
       overlay.start();
     } catch (RuntimeException unavailable) {
       if (overlay != null) overlay.close();
@@ -153,6 +155,7 @@ public final class RecordingService extends Service {
     unregisterReceiver(screenOff);
     generation++;
     current = null;
+    RelayAccessibilityService.notifyListeners();
     if (overlay != null) {
       overlay.close();
       overlay = null;

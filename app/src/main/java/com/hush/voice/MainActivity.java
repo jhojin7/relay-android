@@ -565,6 +565,20 @@ public final class MainActivity extends Activity {
     Ui.gap(body, 20);
     setup();
     Ui.gap(body, 20);
+    LinearLayout floating = card();
+    Switch floatingToggle = new Switch(this);
+    floatingToggle.setText("Floating dictation button");
+    floatingToggle.setTextSize(15);
+    floatingToggle.setTextColor(Ui.onSurface(this));
+    floatingToggle.setMinHeight(Ui.dp(this, 48));
+    floatingToggle.setChecked(Prefs.get(this).getBoolean("floating_button", true));
+    floatingToggle.setOnCheckedChangeListener(
+        (button, enabled) -> Prefs.get(this).edit().putBoolean("floating_button", enabled).apply());
+    floating.addView(floatingToggle);
+    floating.addView(
+        Ui.text(this, "Show above the keyboard in other apps. Drag to move.", 13, Ui.muted(this)));
+    body.addView(floating);
+    Ui.gap(body, 20);
     LinearLayout accessibility = card();
     accessibility.addView(Ui.bold(this, "Accessibility", 17, Ui.onSurface(this)));
     accessibilityStatus = Ui.text(this, "", 14, Ui.muted(this));

@@ -71,6 +71,12 @@ public final class RecordingTests {
 
   void setUp() throws Exception {
     context = i.getTargetContext();
+    android.app.UiAutomation automation =
+        i.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+    android.accessibilityservice.AccessibilityServiceInfo info = automation.getServiceInfo();
+    info.flags |=
+        android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+    automation.setServiceInfo(info);
     shell("input keyevent 224");
     shell("wm dismiss-keyguard");
     context.deleteDatabase("hush.db");
@@ -109,6 +115,7 @@ public final class RecordingTests {
     shell(
         "am start -W -n com.hush.voice.test/com.hush.voice.PasteFixtureActivity --es scenario"
             + " finish");
+    shell("input keyevent 3");
     RecordingService.engineFactory = original;
     shell("settings put secure enabled_accessibility_services null");
     shell("settings put secure accessibility_enabled 0");
@@ -129,6 +136,230 @@ public final class RecordingTests {
       bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output);
     }
     bitmap.recycle();
+  }
+
+  private android.view.accessibility.AccessibilityNodeInfo node(String label) {
+    for (android.view.accessibility.AccessibilityWindowInfo window :
+        i.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).getWindows()) {
+      android.view.accessibility.AccessibilityNodeInfo found = findNode(window.getRoot(), label);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  private android.view.accessibility.AccessibilityNodeInfo findNode(
+      android.view.accessibility.AccessibilityNodeInfo root, String label) {
+    if (root == null) return null;
+    if (label.contentEquals(
+            root.getContentDescription() == null ? "" : root.getContentDescription())
+        || label.contentEquals(root.getHintText() == null ? "" : root.getHintText())) return root;
+    for (int n = 0; n < root.getChildCount(); n++) {
+      android.view.accessibility.AccessibilityNodeInfo found = findNode(root.getChild(n), label);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  private android.graphics.Rect stableButtonBounds() throws Exception {
+    android.graphics.Rect before = new android.graphics.Rect();
+    // Wait for IME animation/layout to settle before measuring a physical drag distance.
+    long stableSince = SystemClock.uptimeMillis();
+    long deadline = stableSince + 15000;
+    while (SystemClock.uptimeMillis() - stableSince < 400) {
+      android.graphics.Rect current = new android.graphics.Rect();
+      node("Start dictation").getBoundsInScreen(current);
+      if (!current.equals(before)) {
+        before.set(current);
+        stableSince = SystemClock.uptimeMillis();
+      }
+      assertTrue(SystemClock.uptimeMillis() < deadline);
+      Thread.sleep(50);
+    }
+    return before;
+  }
+
+  private void tapNode(String label) throws Exception {
+    await(() -> node(label) != null);
+    android.graphics.Rect bounds = new android.graphics.Rect();
+    if ("Start dictation".equals(label)) bounds.set(stableButtonBounds());
+    else node(label).getBoundsInScreen(bounds);
+    shell("input tap " + bounds.centerX() + " " + bounds.centerY());
+  }
+
+  private void externalEditor() throws Exception {
+    shell(
+        "am start -W -f 0x10008000 -n com.hush.voice.test/com.hush.voice.FloatingFixtureActivity");
+    tapNode("External editor");
+    await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
+  }
+
+  public void testFloatingButtonKeyboardPasswordsAndOwnApp() throws Exception {
+    externalEditor();
+    await(() -> node("Start dictation") != null);
+    screenshot("floating-button-keyboard-synthetic");
+    for (String password : new String[] {"Password 129", "Password 145", "Password 18"}) {
+      tapNode(password);
+      await(() -> node("Start dictation") == null);
+      tapNode("External editor");
+      await(() -> node("Start dictation") != null);
+    }
+    shell("input keyevent 4");
+    await(() -> !RelayAccessibilityService.connected().state().keyboardVisible);
+    long hiddenAt = SystemClock.uptimeMillis();
+    await(() -> node("Start dictation") == null);
+    assertTrue(SystemClock.uptimeMillis() - hiddenAt < 1000);
+    tapNode("External editor");
+    await(() -> node("Start dictation") != null);
+    i.runOnMainSync(
+        () -> activity.startActivity(new Intent(context, AccessibilityFixtureActivity.class)));
+    await(() -> node("Start dictation") == null);
+  }
+
+  public void testFloatingButtonStartsPillAndCapturesCurrentTarget() throws Exception {
+    externalEditor();
+    shell("input text synthetic");
+    tapNode("Start dictation");
+    await(() -> RecordingService.current != null && speech.starts > 0);
+    await(() -> node("Start dictation") == null);
+    assertNotNull(RecordingService.current.target);
+    assertEquals("com.hush.voice.test", RecordingService.current.target.packageName);
+    assertTrue(RecordingService.current.target.selectionStart == 9);
+    i.runOnMainSync(() -> RecordingService.current.discard());
+    await(() -> RecordingService.current == null);
+    await(() -> node("Start dictation") != null);
+  }
+
+  public void testFloatingButtonSettingAndDragPersist() throws Exception {
+    externalEditor();
+    await(() -> node("Start dictation") != null);
+    android.graphics.Rect before = new android.graphics.Rect();
+    before.set(stableButtonBounds());
+    shell(
+        "input swipe "
+            + before.centerX()
+            + " "
+            + before.centerY()
+            + " "
+            + before.centerX()
+            + " "
+            + (before.centerY() - 100)
+            + " 400");
+    android.graphics.Rect moved = new android.graphics.Rect();
+    await(
+        () -> {
+          android.view.accessibility.AccessibilityNodeInfo button = node("Start dictation");
+          if (button == null) return false;
+          button.getBoundsInScreen(moved);
+          return Math.abs(moved.top - (before.top - 100)) < 8;
+        });
+    assertNull(RecordingService.current);
+    Prefs.get(context).edit().putBoolean("floating_button", false).commit();
+    await(() -> node("Start dictation") == null);
+    Prefs.get(context).edit().putBoolean("floating_button", true).commit();
+    await(() -> node("Start dictation") != null);
+    android.graphics.Rect restored = new android.graphics.Rect();
+    await(
+        () -> {
+          android.view.accessibility.AccessibilityNodeInfo button = node("Start dictation");
+          if (button == null) return false;
+          button.getBoundsInScreen(restored);
+          return Math.abs(restored.top - moved.top) < 5;
+        });
+    shell("input keyevent 4");
+    await(() -> node("Start dictation") == null);
+    tapNode("External editor");
+    await(() -> node("Start dictation") != null);
+    await(
+        () -> {
+          android.view.accessibility.AccessibilityNodeInfo button = node("Start dictation");
+          if (button == null) return false;
+          button.getBoundsInScreen(restored);
+          return Math.abs(restored.top - moved.top) < 5;
+        });
+    shell("settings put secure enabled_accessibility_services null");
+    shell("settings put secure accessibility_enabled 0");
+    await(() -> RelayAccessibilityService.connected() == null);
+    await(() -> node("Start dictation") == null);
+    shell(
+        "settings put secure enabled_accessibility_services"
+            + " com.hush.voice/.RelayAccessibilityService");
+    shell("settings put secure accessibility_enabled 1");
+    await(() -> node("Start dictation") != null);
+    await(
+        () -> {
+          android.view.accessibility.AccessibilityNodeInfo button = node("Start dictation");
+          if (button == null) return false;
+          button.getBoundsInScreen(restored);
+          return Math.abs(restored.top - moved.top) < 5;
+        });
+  }
+
+  public void testFloatingButtonGeometryPreservesRememberedOffset() {
+    float remembered = 100;
+    assertEquals(40, FloatingDictationButton.positionY(80, 40, remembered, 1));
+    assertEquals(-1, FloatingDictationButton.positionY(20, 40, remembered, 1));
+    assertEquals(200, FloatingDictationButton.positionY(300, 40, remembered, 1));
+  }
+
+  public void testFloatingButtonOverlayIsNotOwnApplication() {
+    int overlay = android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY;
+    int app = android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION;
+    assertFalse(
+        RelayAccessibilityService.ownApplicationWindow(
+            overlay, true, false, "com.hush.voice", "com.hush.voice"));
+    assertTrue(
+        RelayAccessibilityService.ownApplicationWindow(
+            app, false, true, "com.hush.voice", "com.hush.voice"));
+    assertFalse(
+        RelayAccessibilityService.ownApplicationWindow(
+            app, true, true, "external.editor", "com.hush.voice"));
+  }
+
+  public void testFloatingButtonPeriodicRefreshAfterKeyboardClose() throws Exception {
+    externalEditor();
+    await(() -> node("Start dictation") != null);
+    RelayAccessibilityService service = RelayAccessibilityService.connected();
+    // Disconnect event delivery while retaining the service's scheduled IME re-check.
+    android.accessibilityservice.AccessibilityServiceInfo original = service.getServiceInfo();
+    android.accessibilityservice.AccessibilityServiceInfo quiet = service.getServiceInfo();
+    int originalEvents = original.eventTypes;
+    quiet.eventTypes = 0;
+    i.runOnMainSync(() -> service.setServiceInfo(quiet));
+    try {
+      shell("input keyevent 4");
+      await(() -> !service.state().keyboardVisible);
+      await(() -> node("Start dictation") == null);
+    } finally {
+      original.eventTypes = originalEvents;
+      i.runOnMainSync(() -> service.setServiceInfo(original));
+    }
+  }
+
+  public void testFloatingButtonSettingsSwitch() throws Exception {
+    Activity settings =
+        i.startActivitySync(
+            new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    try {
+      i.runOnMainSync(
+          () -> {
+            ((android.view.View) find(settings.getWindow().getDecorView(), "Settings").getParent())
+                .performClick();
+            android.widget.Switch toggle =
+                (android.widget.Switch)
+                    find(settings.getWindow().getDecorView(), "Floating dictation button");
+            assertTrue(toggle.isChecked());
+            toggle.performClick();
+          });
+      assertFalse(Prefs.get(context).getBoolean("floating_button", true));
+      externalEditor();
+      long until = SystemClock.uptimeMillis() + 1000;
+      while (SystemClock.uptimeMillis() < until) {
+        assertNull(node("Start dictation"));
+        Thread.sleep(50);
+      }
+    } finally {
+      i.runOnMainSync(settings::finish);
+    }
   }
 
   private boolean foreignText(String text) {
@@ -382,14 +613,20 @@ public final class RecordingTests {
                   fixture.first, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
         });
     await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
-    Thread.sleep(300);
-    i.runOnMainSync(
+    await(
         () -> {
-          int[] position = new int[2];
-          first.pill.getLocationOnScreen(position);
-          assertTrue(
-              position[1] + first.pill.getHeight()
-                  <= RelayAccessibilityService.connected().state().keyboardTop);
+          java.util.concurrent.atomic.AtomicBoolean positioned =
+              new java.util.concurrent.atomic.AtomicBoolean();
+          i.runOnMainSync(
+              () -> {
+                int[] position = new int[2];
+                first.pill.getLocationOnScreen(position);
+                positioned.set(
+                    first.pill.getHeight() > 0
+                        && position[1] + first.pill.getHeight()
+                            <= RelayAccessibilityService.connected().state().keyboardTop);
+              });
+          return positioned.get();
         });
     screenshot("pill-keyboard-synthetic");
     i.runOnMainSync(

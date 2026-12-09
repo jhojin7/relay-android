@@ -34,9 +34,12 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private static volatile RelayAccessibilityService instance;
   private volatile State state = new State(false, -1, false, false);
   private WindowManager overlay;
+  private FloatingDictationButton floating;
   private final Handler handler = new Handler(Looper.getMainLooper());
+  private long refreshAt = Long.MAX_VALUE;
   private final Runnable refreshPending =
       () -> {
+        refreshAt = Long.MAX_VALUE;
         if (instance == this) refresh();
       };
   private final java.util.function.Predicate<CharSequence> ownPackage =
@@ -134,7 +137,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
     listeners.remove(listener);
   }
 
-  private static void notifyListeners() {
+  static void notifyListeners() {
     for (Listener listener : listeners) listener.onAccessibilityChanged();
   }
 
@@ -159,18 +162,40 @@ public final class RelayAccessibilityService extends AccessibilityService {
   protected void onServiceConnected() {
     instance = this;
     refresh();
+    floating = new FloatingDictationButton(this);
     notifyListeners();
   }
 
   @Override
   public void onAccessibilityEvent(AccessibilityEvent event) {
     if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return;
-    if (!handler.hasCallbacks(refreshPending)) handler.postDelayed(refreshPending, 75);
+    scheduleRefresh(75);
+  }
+
+  void refreshSoon() {
+    scheduleRefresh(0);
+  }
+
+  private void scheduleRefresh(long delay) {
+    long at = android.os.SystemClock.uptimeMillis() + delay;
+    if (at >= refreshAt) return;
+    handler.removeCallbacks(refreshPending);
+    refreshAt = at;
+    handler.postAtTime(refreshPending, at);
+  }
+
+  static boolean ownApplicationWindow(
+      int type, boolean active, boolean focused, CharSequence name, CharSequence own) {
+    return type == AccessibilityWindowInfo.TYPE_APPLICATION
+        && (active || focused)
+        && name != null
+        && own.toString().contentEquals(name);
   }
 
   private void refresh() {
     boolean visible = false;
     int top = -1;
+    boolean ownApplication = false;
     for (AccessibilityWindowInfo window : getWindows()) {
       if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
         Rect bounds = new Rect();
@@ -179,6 +204,18 @@ public final class RelayAccessibilityService extends AccessibilityService {
           visible = true;
           top = top < 0 ? bounds.top : Math.min(top, bounds.top);
         }
+      }
+      if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+          && (window.isActive() || window.isFocused())) {
+        AccessibilityNodeInfo root = window.getRoot();
+        ownApplication |=
+            ownApplicationWindow(
+                window.getType(),
+                window.isActive(),
+                window.isFocused(),
+                root == null ? null : root.getPackageName(),
+                getPackageName());
+        recycle(root);
       }
       if (android.os.Build.VERSION.SDK_INT < 33) window.recycle();
     }
@@ -189,6 +226,9 @@ public final class RelayAccessibilityService extends AccessibilityService {
             && ownPackage.test(focused.getPackageName());
     State next = new State(visible, top, eligible(focused), own);
     recycle(focused);
+    if (ownApplication) next = new State(visible, top, false, true);
+    // Poll only for the enabled keyboard entry point; event refreshes can preempt this.
+    if (visible && Prefs.get(this).getBoolean("floating_button", true)) scheduleRefresh(150);
     if (!next.equals(state)) {
       state = next;
       notifyListeners();
@@ -294,6 +334,11 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private void disconnect() {
     if (instance != this) return;
     handler.removeCallbacks(refreshPending);
+    refreshAt = Long.MAX_VALUE;
+    if (floating != null) {
+      floating.close();
+      floating = null;
+    }
     instance = null;
     overlay = null;
     state = new State(false, -1, false, false);
