@@ -289,7 +289,7 @@ public final class NoteStore extends SQLiteOpenHelper {
 
   // Called under STORAGE_LOCK. File removal follows the successful SQLite transaction.
   long resolveDraft(String draftId, String finalText, boolean discard) {
-    if (!discard && finalText == null) throw new IllegalArgumentException("Text is null");
+    if (!discard) requireText(finalText);
     SQLiteDatabase db = getWritableDatabase();
     String deleteFile = null;
     long noteId = -1;

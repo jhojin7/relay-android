@@ -32,6 +32,10 @@ final class RecordingOverlay implements DictationEngine.Listener {
   private WindowManager.LayoutParams editorParams;
   private Runnable pasteAttempt;
   private Runnable pasteTimeout;
+  private final Runnable persistPendingEdit =
+      () -> {
+        if (editor != null && draft != null && !closed && !resolving) persistEditor();
+      };
   private long readyAt;
   private int countdown;
   private final Runnable countdownTick =
@@ -218,14 +222,12 @@ final class RecordingOverlay implements DictationEngine.Listener {
 
   private void persistEdit(String text) {
     if (draft == null || closed || resolving) return;
-    try {
-      draft.edit(text);
-    } catch (RuntimeException failure) {
-      if (editor != null) editor.saveFailed();
-    }
+    handler.removeCallbacks(persistPendingEdit);
+    handler.postDelayed(persistPendingEdit, 400);
   }
 
   private boolean persistEditor() {
+    handler.removeCallbacks(persistPendingEdit);
     if (editor == null) return true;
     try {
       draft.edit(editor.input.getText().toString());
@@ -246,13 +248,16 @@ final class RecordingOverlay implements DictationEngine.Listener {
 
   void confirm() {
     if (closed || terminal || resolving || draft == null) return;
+    if (editor != null && editor.input.getText().toString().trim().isEmpty()) return;
     if (!persistEditor()) return;
+    pill.label(draft.finalText());
     resolving = true; // Set BEFORE scheduling or dispatching: countdown and ✓ can race.
     handler.removeCallbacks(countdownTick);
     pill.resolving();
     boolean restoringEditor = editor != null;
     long previousInput = accessibility.inputGeneration();
     removeEditor();
+    if (closed) return;
     long invocation = generation;
     // Focus and accessibility input-start callbacks drive restoration. A deadline handles
     // missing/changed targets without polling or ever retaining the overlay connection.
@@ -306,6 +311,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
     resolving = true;
     handler.removeCallbacks(countdownTick);
     removeEditor();
+    if (closed) return;
     resolveReady("Saved");
   }
 

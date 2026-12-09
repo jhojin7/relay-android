@@ -134,6 +134,8 @@ final class RecordingPill extends LinearLayout {
     if (edit != null) edit.setVisibility(GONE);
     if (confirm != null) confirm.setVisibility(GONE);
     label.setOnClickListener(null);
+    label.setClickable(false);
+    label.setContentDescription(null);
     dismiss = null;
     pause = null;
     showProgress = false;

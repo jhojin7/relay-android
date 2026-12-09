@@ -22,11 +22,12 @@ public final class TranscriptDraft {
   }
 
   String finalText() {
-    return editedText;
+    return editedText == null || editedText.trim().isEmpty() ? receivedText : editedText;
   }
 
   /** Keep corrections durable separately from the immutable received transcription. */
   void edit(String text) {
+    if (text == null || text.trim().isEmpty()) text = receivedText;
     synchronized (NoteStore.STORAGE_LOCK) {
       try (NoteStore store = new NoteStore(context)) {
         store.editDraft(id, text);
@@ -40,6 +41,8 @@ public final class TranscriptDraft {
    * leaves the draft and its audio recoverable. This never pastes or copies text.
    */
   public long resolve(String finalText) {
+    if (finalText == null || finalText.trim().isEmpty())
+      throw new IllegalArgumentException("Text is empty");
     synchronized (NoteStore.STORAGE_LOCK) {
       try (NoteStore store = new NoteStore(context)) {
         // Separate durable write: a failed final transaction must recover the correction.

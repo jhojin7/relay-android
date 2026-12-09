@@ -18,6 +18,7 @@ public final class PasteFixtureActivity extends Activity {
     layout.setOrientation(LinearLayout.VERTICAL);
     first = new EditText(this);
     second = new EditText(this);
+    second.setContentDescription("Replacement target");
     first.setSingleLine(true);
     second.setSingleLine(true);
     layout.addView(first);

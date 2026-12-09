@@ -359,6 +359,40 @@ public final class HushTests {
     }
   }
 
+  public void testResolveDraftRejectsBlankFinalText() {
+    try (NoteStore store = new NoteStore(context)) {
+      TranscriptDraft draft = store.prepareDraft("original", "en-US", 1);
+      String id;
+      try (android.database.Cursor c =
+          store.getReadableDatabase().rawQuery("SELECT id FROM transcript_drafts", null)) {
+        assertTrue(c.moveToFirst());
+        id = c.getString(0);
+      }
+      for (String blank : new String[] {"", "   "}) {
+        boolean rejected = false;
+        try {
+          draft.resolve(blank);
+        } catch (IllegalArgumentException expected) {
+          rejected = true;
+        }
+        assertTrue(rejected);
+        rejected = false;
+        try {
+          store.resolveDraft(id, blank, false);
+        } catch (IllegalArgumentException expected) {
+          rejected = true;
+        }
+        assertTrue(rejected);
+        assertEquals(0, store.list("").size());
+      }
+      draft.edit("   ");
+      assertEquals("original", draft.finalText());
+      store.getWritableDatabase().execSQL("UPDATE transcript_drafts SET owner='previous-process'");
+      assertTrue(store.recoverDraft());
+      assertEquals("original", store.list("").get(0).text);
+    }
+  }
+
   public void testInterruptedCorrectionRecoversLatestTextAndOriginal() {
     try (NoteStore store = new NoteStore(context)) {
       TranscriptDraft draft = store.prepareDraft("received words", "en-US", 2);

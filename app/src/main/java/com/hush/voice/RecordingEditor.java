@@ -17,6 +17,8 @@ final class RecordingEditor extends LinearLayout {
   final EditText input;
   private final Runnable save;
   private final TextView status;
+  private TextView accept;
+  private boolean swipeFromFrame;
   private float downX, downY;
   private BackHandler back;
 
@@ -65,6 +67,7 @@ final class RecordingEditor extends LinearLayout {
           public void onTextChanged(CharSequence s, int start, int before, int count) {}
 
           public void afterTextChanged(Editable value) {
+            updateAccept();
             changed.accept(value.toString());
           }
         });
@@ -75,12 +78,13 @@ final class RecordingEditor extends LinearLayout {
     TextView cancel = Ui.button(context, "✕", false, discard);
     cancel.setContentDescription("Discard recording");
     cancel.setPadding(0, 0, 0, 0);
-    TextView accept = Ui.button(context, "✓", false, confirm);
+    accept = Ui.button(context, "✓", false, confirm);
     accept.setContentDescription("Paste transcript");
     accept.setPadding(0, 0, 0, 0);
     actions.addView(cancel, new LayoutParams(Ui.dp(context, 52), Ui.dp(context, 48)));
     actions.addView(accept, new LayoutParams(Ui.dp(context, 52), Ui.dp(context, 48)));
     addView(actions);
+    updateAccept();
     getViewTreeObserver()
         .addOnWindowFocusChangeListener(
             focused -> {
@@ -93,6 +97,12 @@ final class RecordingEditor extends LinearLayout {
                             .showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
                     });
             });
+  }
+
+  private void updateAccept() {
+    boolean enabled = !input.getText().toString().trim().isEmpty();
+    accept.setEnabled(enabled);
+    accept.setAlpha(enabled ? 1f : 0.38f);
   }
 
   void saveFailed() {
@@ -144,7 +154,11 @@ final class RecordingEditor extends LinearLayout {
     if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
       downX = event.getX();
       downY = event.getY();
-    } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+      android.graphics.Rect bounds = new android.graphics.Rect();
+      input.getHitRect(bounds);
+      swipeFromFrame = !bounds.contains((int) downX, (int) downY);
+    } else if (swipeFromFrame
+        && event.getActionMasked() == MotionEvent.ACTION_UP
         && Math.abs(event.getX() - downX) > Ui.dp(getContext(), 96)
         && Math.abs(event.getX() - downX) > Math.abs(event.getY() - downY) * 2) {
       // Horizontal dismissal leaves vertical dragging available to scroll the transcript.
