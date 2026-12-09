@@ -56,6 +56,38 @@ public final class EvaluationUiTests {
     return null;
   }
 
+  public void testLiveDraftHasNoPendingRecordingActions() throws Exception {
+    TranscriptDraft draft;
+    try (NoteStore store = new NoteStore(context)) {
+      File audio = cloud.wave("live-review.wav");
+      NoteStore.Pending pending =
+          new NoteStore.Pending(
+              "live-review", 1L, audio.getName(), Prefs.GROQ_URL, "model", "en-US", 1, "ready");
+      store.addPending(pending);
+      draft = store.preparePending(pending, "Received words");
+    }
+    MainActivity activity =
+        (MainActivity)
+            instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    instrumentation.waitForIdleSync();
+    try {
+      cloud.main(
+          () -> {
+            assertNull(find(activity.getWindow().getDecorView(), "Pending recordings"));
+            assertNull(find(activity.getWindow().getDecorView(), "Retry with current model"));
+            assertNull(find(activity.getWindow().getDecorView(), "Delete"));
+          });
+      try (NoteStore store = new NoteStore(context)) {
+        assertTrue(store.list("").isEmpty());
+        assertEquals("draft", store.pending().get(0).state);
+      }
+    } finally {
+      cloud.main(activity::finish);
+      draft.discard();
+    }
+  }
+
   public void testEvaluationSettingsCaptureAndEdit() throws Exception {
     cloud.groq();
     MainActivity a =

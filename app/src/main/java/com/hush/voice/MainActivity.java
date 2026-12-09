@@ -604,6 +604,7 @@ public final class MainActivity extends Activity {
 
   private void pendingRecordings() {
     List<NoteStore.Pending> pending = store.pending();
+    pending.removeIf(p -> p.state.equals("draft"));
     if (pending.isEmpty()) return;
     body.addView(Ui.bold(this, "Pending recordings", 19, Ui.onSurface(this)));
     Ui.gap(body, 10);
