@@ -201,15 +201,9 @@ public final class MainActivity extends Activity {
   }
 
   private void home() {
-    body.addView(Ui.text(this, Prefs.description(this), 14, Ui.muted(this)));
-    Ui.gap(body, 18);
+    body.addView(Ui.bold(this, "Notes", 34, Ui.onSurface(this)));
+    Ui.gap(body, 16);
     pendingRecordings();
-    LinearLayout heading = Ui.row(this);
-    Ui.weighted(heading, Ui.bold(this, "Transcripts", 21, Ui.onSurface(this)));
-    TextView export = Ui.button(this, "Export", false, () -> exportAll());
-    heading.addView(export);
-    body.addView(heading);
-    Ui.gap(body, 12);
     LinearLayout searchRow = Ui.row(this);
     searchRow.setBackground(Ui.shape(this, Ui.surface(this), 16));
     Ui.pad(searchRow, 14, 0, 0);
@@ -276,9 +270,16 @@ public final class MainActivity extends Activity {
       notesContainer.addView(empty);
       return;
     }
-    SimpleDateFormat format = new SimpleDateFormat("MMM d · h:mm a", Locale.getDefault());
-    int i = 0;
+    SimpleDateFormat format = new SimpleDateFormat("h:mm a", Locale.getDefault());
+    String previousDay = "";
+    SimpleDateFormat dayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
     for (NoteStore.Note n : notes) {
+      String day = dayKey.format(new Date(n.created));
+      if (!day.equals(previousDay)) {
+        notesContainer.addView(Ui.bold(this, dayLabel(n.created), 16, Ui.onSurface(this)));
+        Ui.gap(notesContainer, 10);
+        previousDay = day;
+      }
       LinearLayout tile = card();
       Ui.pad(tile, 18, 16, 16);
       TextView metadata =
@@ -297,16 +298,64 @@ public final class MainActivity extends Activity {
       int count = n.text.trim().split("\\s+").length;
       tile.addView(
           Ui.text(
-              this,
-              count + " words  ·  " + Prefs.languageLabel(n.language),
-              10,
-              Ui.muted(this)));
-      tile.setOnClickListener(v -> note(n));
+              this, count + " words  ·  " + Prefs.languageLabel(n.language), 10, Ui.muted(this)));
+      tile.setOnClickListener(
+          v -> {
+            Prefs.copy(this, n.text);
+            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+          });
+      tile.setOnLongClickListener(
+          v -> {
+            new AlertDialog.Builder(this)
+                .setTitle("Note")
+                .setItems(
+                    new String[] {"Edit", "Share", "Delete"},
+                    (d, which) -> {
+                      if (which == 0) note(n);
+                      else if (which == 1) share(n.text);
+                      else deleteNote(n);
+                    })
+                .show();
+            return true;
+          });
       tile.setFocusable(true);
-      tile.setContentDescription("Open note: " + n.text);
+      tile.setContentDescription("Copy note: " + n.text);
       notesContainer.addView(tile);
       Ui.gap(notesContainer, 10);
     }
+  }
+
+  static String dayLabel(long created) {
+    Calendar today = Calendar.getInstance();
+    today.set(Calendar.HOUR_OF_DAY, 0);
+    today.set(Calendar.MINUTE, 0);
+    today.set(Calendar.SECOND, 0);
+    today.set(Calendar.MILLISECOND, 0);
+    if (created >= today.getTimeInMillis()) return "Today";
+    Calendar yesterday = (Calendar) today.clone();
+    yesterday.add(Calendar.DAY_OF_YEAR, -1);
+    if (created >= yesterday.getTimeInMillis()) return "Yesterday";
+    Calendar week = (Calendar) today.clone();
+    week.add(Calendar.DAY_OF_YEAR, -6);
+    return new SimpleDateFormat(
+            created >= week.getTimeInMillis() ? "EEEE" : "MMM d, yyyy", Locale.getDefault())
+        .format(new Date(created));
+  }
+
+  private void deleteNote(NoteStore.Note n) {
+    new AlertDialog.Builder(this)
+        .setTitle("Delete this note?")
+        .setMessage(
+            "This permanently deletes the local transcript and any saved evaluation audio and"
+                + " original transcription.")
+        .setNegativeButton("Keep", null)
+        .setPositiveButton(
+            "Delete",
+            (d, w) -> {
+              store.delete(n.id);
+              render();
+            })
+        .show();
   }
 
   private boolean isAssistant() {
@@ -315,7 +364,8 @@ public final class MainActivity extends Activity {
   }
 
   private void setup() {
-    title("Shortcut", "Configure the side-button shortcut in Android Settings.");
+    body.addView(Ui.bold(this, "Setup", 21, Ui.onSurface(this)));
+    Ui.gap(body, 16);
     step(
         "01",
         "Microphone",
@@ -428,11 +478,7 @@ public final class MainActivity extends Activity {
     accessibility.addView(accessibilityStatus);
     updateAccessibilityStatus();
     accessibility.addView(
-        Ui.text(
-            this,
-            getString(R.string.accessibility_disclosure),
-            14,
-            Ui.muted(this)));
+        Ui.text(this, getString(R.string.accessibility_disclosure), 14, Ui.muted(this)));
     accessibility.addView(
         Ui.button(
             this,
@@ -760,22 +806,7 @@ public final class MainActivity extends Activity {
             .setTitle("Transcript")
             .setView(content)
             .setNegativeButton("Close", null)
-            .setNeutralButton(
-                "Delete",
-                (d, w) ->
-                    new AlertDialog.Builder(this)
-                        .setTitle("Delete this note?")
-                        .setMessage(
-                            "This permanently deletes the local transcript and any saved evaluation"
-                                + " audio and original transcription.")
-                        .setNegativeButton("Keep", null)
-                        .setPositiveButton(
-                            "Delete",
-                            (x, y) -> {
-                              store.delete(n.id);
-                              render();
-                            })
-                        .show())
+            .setNeutralButton("Delete", (d, w) -> deleteNote(n))
             .setPositiveButton("Save changes", null)
             .create();
     dialog.setOnShowListener(
