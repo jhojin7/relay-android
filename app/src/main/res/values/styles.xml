@@ -6,6 +6,7 @@
         <item name="android:colorAccent">@color/relay_primary</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">@color/relay_background</item>
+        <item name="android:colorBackgroundFloating">@color/relay_background</item>
         <item name="android:statusBarColor">@color/relay_background</item>
         <item name="android:navigationBarColor">@color/relay_background</item>
         <item name="android:windowSplashScreenBackground">@color/relay_background</item>
