@@ -145,6 +145,17 @@ public final class AccessibilityTests {
     i.runOnMainSync(
         () -> {
           assertNull(RelayAccessibilityService.connected().captureTarget());
+          RelayAccessibilityService.Field target = service.captureTarget(name -> false);
+          assertNotNull(target);
+          assertTrue(target.selectionStart == 2 && target.selectionEnd == 2);
+          assertEquals(activity.getPackageName(), target.packageName);
+          activity.second.setSelection(0, 2);
+        });
+    i.waitForIdleSync();
+    i.runOnMainSync(() -> {
+          RelayAccessibilityService.Field selected = service.captureTarget(name -> false);
+          assertNotNull(selected);
+          assertTrue(selected.selectionStart == 0 && selected.selectionEnd == 2);
           android.view.accessibility.AccessibilityNodeInfo node =
               activity.second.createAccessibilityNodeInfo();
           assertTrue(RelayAccessibilityService.eligible(node, name -> false));

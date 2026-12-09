@@ -217,12 +217,16 @@ public final class RelayAccessibilityService extends AccessibilityService {
 
   /** Capture only at explicit dictation invocation; never retained by continuous state. */
   public Field captureTarget() {
+    return captureTarget(ownPackage);
+  }
+
+  Field captureTarget(java.util.function.Predicate<CharSequence> excludedPackage) {
     if (instance != this) return null;
     AccessibilityNodeInfo node = focusedInput();
     try {
       // Selection may have changed since the last subscribed focus/window event.
       if (node == null || !node.refresh()) return null;
-      return eligible(node) ? new Field(node) : null;
+      return eligible(node, excludedPackage) ? new Field(node) : null;
     } finally {
       recycle(node);
     }
