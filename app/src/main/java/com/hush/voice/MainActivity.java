@@ -19,6 +19,7 @@ public final class MainActivity extends Activity {
   private LinearLayout root, body, notesContainer;
   private NoteStore store;
   private int page = 0;
+  private boolean failedExpanded;
   private final BroadcastReceiver updates =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
@@ -75,6 +76,7 @@ public final class MainActivity extends Activity {
     if (state != null) {
       page = state.getInt("page") == 0 ? 0 : 1;
       search = state.getString("search", "");
+      failedExpanded = state.getBoolean("failedExpanded");
       exportText = state.getString("export", "");
     }
     try {
@@ -96,6 +98,7 @@ public final class MainActivity extends Activity {
   public void onSaveInstanceState(Bundle state) {
     state.putString("export", exportText);
     state.putInt("page", page);
+    state.putBoolean("failedExpanded", failedExpanded);
     state.putString("search", search);
     super.onSaveInstanceState(state);
   }
@@ -599,15 +602,16 @@ public final class MainActivity extends Activity {
             this,
             pending.size()
                 + (pending.size() == 1
-                    ? " recording didn't upload · Retry"
-                    : " recordings didn't upload · Retry"),
+                    ? " recording didn't upload · Show"
+                    : " recordings didn't upload · Show"),
             false,
-            () ->
-                details.setVisibility(
-                    details.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+            () -> {
+              failedExpanded = !failedExpanded;
+              details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
+            });
     body.addView(summary);
     Ui.gap(body, 10);
-    details.setVisibility(View.GONE);
+    details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
     body.addView(details);
     for (NoteStore.Pending p : pending) {
       LinearLayout item = card();
@@ -634,9 +638,16 @@ public final class MainActivity extends Activity {
               false,
               () -> {
                 if (CloudJobs.busy(p.id)) return;
-                new File(CloudJobs.directory(this), p.file).delete();
-                store.removePending(p.id);
-                render();
+                new AlertDialog.Builder(this)
+                    .setTitle("Delete this recording?")
+                    .setMessage("This permanently deletes the audio. It cannot be retried afterward.")
+                    .setNegativeButton("Keep", null)
+                    .setPositiveButton("Delete", (d, w) -> {
+                      if (!isIdleFailure(p)) return;
+                      new File(CloudJobs.directory(this), p.file).delete();
+                      store.removePending(p.id);
+                      render();
+                    }).show();
               });
       delete.setEnabled(!CloudJobs.busy(p.id) && !p.state.equals("recording"));
       actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));

@@ -159,7 +159,7 @@ public final class EvaluationUiTests {
       cloud.main(
           () -> {
             View root = activity.getWindow().getDecorView();
-            View summary = find(root, "1 recording didn't upload · Retry");
+            View summary = find(root, "1 recording didn't upload · Show");
             assertNotNull(summary);
             View retry = find(root, "Retry with current model");
             assertNotNull(retry);
@@ -167,10 +167,20 @@ public final class EvaluationUiTests {
             summary.performClick();
             assertTrue(retry.isShown());
             assertTrue(retry.isEnabled());
-            find(root, "Delete").performClick();
-            assertNull(
-                find(activity.getWindow().getDecorView(), "1 recording didn't upload · Retry"));
+            Bundle saved = new Bundle();
+            activity.onSaveInstanceState(saved);
+            assertTrue(saved.getBoolean("failedExpanded"));
+            activity.onRequestPermissionsResult(99, new String[0], new int[0]);
+            assertTrue(find(activity.getWindow().getDecorView(), "Retry with current model").isShown());
+            find(activity.getWindow().getDecorView(), "Delete").performClick();
+            assertTrue(audio.exists());
           });
+      instrumentation.waitForIdleSync();
+      android.view.accessibility.AccessibilityNodeInfo window = instrumentation.getUiAutomation().getRootInActiveWindow();
+      for (android.view.accessibility.AccessibilityNodeInfo node : window.findAccessibilityNodeInfosByText("Delete")) {
+        if ("Delete".contentEquals(node.getText())) node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+      }
+      instrumentation.waitForIdleSync();
       assertFalse(audio.exists());
       try (NoteStore store = new NoteStore(context)) {
         assertTrue(store.pending().isEmpty());
@@ -227,7 +237,7 @@ public final class EvaluationUiTests {
       cloud.main(
           () -> {
             assertNull(
-                find(activity.getWindow().getDecorView(), "1 recording didn't upload · Retry"));
+                find(activity.getWindow().getDecorView(), "1 recording didn't upload · Show"));
             assertNull(find(activity.getWindow().getDecorView(), "Retry with current model"));
             assertNull(find(activity.getWindow().getDecorView(), "Delete"));
           });
