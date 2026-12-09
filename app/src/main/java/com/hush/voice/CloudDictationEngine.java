@@ -260,6 +260,13 @@ final class CloudDictationEngine implements DictationController {
                     provider),
                 client,
                 new CloudJobs.Result() {
+                  @Override
+                  public void ready(TranscriptDraft draft) {
+                    uploading = false;
+                    if (listener != null) listener.ready(draft, false);
+                    else CloudJobs.Result.super.ready(draft);
+                  }
+
                   public void complete(String text, long noteId) {
                     uploading = false;
                     if (listener != null) listener.saved(text, noteId, false);

@@ -40,6 +40,7 @@ public final class CloudTests {
 
   void tearDown() {
     await(() -> !RecordingOwnership.capturing() && !CloudJobs.any());
+    instrumentation.getUiAutomation().dropShellPermissionIdentity();
   }
 
   interface Condition {
@@ -330,17 +331,25 @@ public final class CloudTests {
     SQLiteDatabase db =
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("hush.db"), null);
     db.execSQL(
-        "CREATE TABLE notes (id INTEGER PRIMARY KEY, created INTEGER, text TEXT, language TEXT,"
-            + " seconds INTEGER)");
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, text"
+            + " TEXT NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL)");
     db.execSQL(
-        "CREATE TABLE draft (id INTEGER PRIMARY KEY, text TEXT, language TEXT, seconds INTEGER)");
+        "CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, language TEXT"
+            + " NOT NULL, seconds INTEGER NOT NULL)");
     db.execSQL("INSERT INTO notes VALUES(7,1000,'Existing Hush transcript','en-US',5)");
+    db.execSQL("INSERT INTO draft VALUES(1,'Interrupted v1 draft','en-US',2)");
     db.setVersion(1);
     db.close();
     try (NoteStore s = new NoteStore(context)) {
+      assertEquals(4, s.getReadableDatabase().getVersion());
       assertEquals("Existing Hush transcript", s.list("").get(0).text);
+      assertNull(s.list("").get(0).originalText);
+      assertEquals(0, s.evaluationCount());
       assertEquals(7L, s.list("").get(0).id);
       assertTrue(s.pending().isEmpty());
+      assertTrue(s.recoverDraft());
+      assertEquals(2, s.list("").size());
+      assertEquals("Interrupted v1 draft", s.list("").get(0).text);
     }
   }
 
@@ -349,13 +358,15 @@ public final class CloudTests {
     SQLiteDatabase db =
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("hush.db"), null);
     db.execSQL(
-        "CREATE TABLE notes (id INTEGER PRIMARY KEY, created INTEGER, text TEXT, language TEXT,"
-            + " seconds INTEGER)");
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, text"
+            + " TEXT NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL)");
     db.execSQL(
-        "CREATE TABLE draft (id INTEGER PRIMARY KEY, text TEXT, language TEXT, seconds INTEGER)");
+        "CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, language TEXT"
+            + " NOT NULL, seconds INTEGER NOT NULL)");
     db.execSQL(
-        "CREATE TABLE pending (id TEXT PRIMARY KEY, created INTEGER, file TEXT, endpoint TEXT,"
-            + " model TEXT, language TEXT, seconds INTEGER, state TEXT)");
+        "CREATE TABLE pending (id TEXT PRIMARY KEY, created INTEGER NOT NULL, file TEXT NOT NULL,"
+            + " endpoint TEXT NOT NULL, model TEXT NOT NULL, language TEXT NOT NULL, seconds"
+            + " INTEGER NOT NULL, state TEXT NOT NULL)");
     db.execSQL("INSERT INTO notes VALUES(9,1000,'Relay transcript','ko-KR',5)");
     db.execSQL("INSERT INTO draft VALUES(1,'Interrupted draft','ko-KR',3)");
     db.execSQL(
@@ -364,7 +375,9 @@ public final class CloudTests {
     db.setVersion(2);
     db.close();
     try (NoteStore s = new NoteStore(context)) {
+      assertEquals(4, s.getReadableDatabase().getVersion());
       assertEquals("Relay transcript", s.list("").get(0).text);
+      assertNull(s.list("").get(0).originalText);
       assertEquals(9L, s.list("").get(0).id);
       assertEquals(0, s.evaluationCount());
       assertFalse(s.pending().get(0).retain);
@@ -373,6 +386,71 @@ public final class CloudTests {
       assertEquals(2, s.list("").size());
     }
     CloudJobs.recover(context);
+    assertTrue(audio.exists());
+  }
+
+  public void testVersionThreeUpgradePreservesAllData() throws Exception {
+    File audio = wave("v3.wav");
+    try (SQLiteDatabase db =
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("hush.db"), null)) {
+      db.execSQL(
+          "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, text"
+              + " TEXT NOT NULL, language TEXT NOT NULL, seconds INTEGER NOT NULL)");
+      db.execSQL(
+          "CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, language"
+              + " TEXT NOT NULL, seconds INTEGER NOT NULL)");
+      db.execSQL(
+          "CREATE TABLE IF NOT EXISTS pending (id TEXT PRIMARY KEY, created INTEGER NOT NULL, file"
+              + " TEXT NOT NULL, endpoint TEXT NOT NULL, model TEXT NOT NULL, language TEXT NOT"
+              + " NULL, seconds INTEGER NOT NULL, state TEXT NOT NULL, retain INTEGER NOT NULL"
+              + " DEFAULT 0, provider TEXT NOT NULL DEFAULT '')");
+      db.execSQL(
+          "CREATE TABLE evaluation (note_id INTEGER PRIMARY KEY, file TEXT NOT NULL, original_text"
+              + " TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL)");
+      db.execSQL("INSERT INTO notes VALUES(9,1000,'Edited transcript','ko-KR',5)");
+      db.execSQL("INSERT INTO draft VALUES(1,'Interrupted draft','en-US',3)");
+      db.execSQL(
+          "INSERT INTO pending"
+              + " VALUES('legacy',2000,'v3.wav',?,'model','ko-KR',1,'failed',1,'groq')",
+          new Object[] {Prefs.GROQ_URL});
+      db.execSQL(
+          "INSERT INTO evaluation VALUES(9,'retained.wav','Received transcript','groq','model')");
+      db.setVersion(3);
+    }
+    try (NoteStore s = new NoteStore(context)) {
+      assertEquals(4, s.getReadableDatabase().getVersion());
+      assertEquals(9L, s.list("").get(0).id);
+      assertEquals("Edited transcript", s.list("").get(0).text);
+      assertEquals(1000L, s.list("").get(0).created);
+      assertEquals("ko-KR", s.list("").get(0).language);
+      assertEquals(5, s.list("").get(0).seconds);
+      try (android.database.Cursor c =
+          s.getReadableDatabase().rawQuery("SELECT original_text FROM notes WHERE id=9", null)) {
+        assertTrue(c.moveToFirst());
+        assertNull(c.getString(0));
+      }
+      NoteStore.Pending p = s.pending().get(0);
+      assertEquals("legacy", p.id);
+      assertEquals(2000L, p.created);
+      assertEquals("v3.wav", p.file);
+      assertEquals(Prefs.GROQ_URL, p.endpoint);
+      assertEquals("model", p.model);
+      assertEquals("ko-KR", p.language);
+      assertEquals(1, p.seconds);
+      assertEquals("failed", p.state);
+      assertTrue(p.retain);
+      assertEquals("groq", p.provider);
+      try (android.database.Cursor c =
+          s.getReadableDatabase().rawQuery("SELECT * FROM evaluation WHERE note_id=9", null)) {
+        assertTrue(c.moveToFirst());
+        assertEquals("retained.wav", c.getString(1));
+        assertEquals("Received transcript", c.getString(2));
+        assertEquals("groq", c.getString(3));
+        assertEquals("model", c.getString(4));
+      }
+      assertTrue(s.recoverDraft());
+      assertEquals(2, s.list("").size());
+    }
     assertTrue(audio.exists());
   }
 
@@ -560,6 +638,297 @@ public final class CloudTests {
     try (NoteStore s = new NoteStore(context)) {
       assertEquals(1, s.evaluationCount());
     }
+  }
+
+  public void testSuccessfulCommitDoesNotReportCallbackFailureAsStorageFailure() {
+    TranscriptDraft draft;
+    try (NoteStore store = new NoteStore(context)) {
+      draft = store.prepareDraft("Committed text", "en-US", 1);
+    }
+    int[] callbacks = {0, 0};
+    CloudJobs.Result callback =
+        new CloudJobs.Result() {
+          public void complete(String text, long id) {
+            callbacks[0]++;
+            throw new IllegalStateException("Synthetic render failure");
+          }
+
+          public void failed(String message) {
+            callbacks[1]++;
+          }
+        };
+    try {
+      CloudJobs.deliver(context, callback, draft, null);
+      throw new AssertionError("Expected callback failure");
+    } catch (IllegalStateException expected) {
+      assertEquals("Synthetic render failure", expected.getMessage());
+    }
+    assertEquals(1, callbacks[0]);
+    assertEquals(0, callbacks[1]);
+    try (NoteStore store = new NoteStore(context)) {
+      assertEquals(1, store.list("").size());
+    }
+  }
+
+  public void testCloudCommitFailureReportsOnceAndRemainsRecoverable() {
+    try (NoteStore store = new NoteStore(context)) {
+      TranscriptDraft draft = store.prepareDraft("Recoverable text", "en-US", 1);
+      store
+          .getWritableDatabase()
+          .execSQL(
+              "CREATE TRIGGER fail_note BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'Synthetic"
+                  + " failure'); END");
+      int[] callbacks = {0, 0};
+      CloudJobs.deliver(
+          context,
+          new CloudJobs.Result() {
+            public void complete(String text, long id) {
+              callbacks[0]++;
+            }
+
+            public void failed(String message) {
+              callbacks[1]++;
+              assertEquals("Couldn't save the transcription. Audio is kept locally.", message);
+            }
+          },
+          draft,
+          null);
+      assertEquals(0, callbacks[0]);
+      assertEquals(1, callbacks[1]);
+      store.getWritableDatabase().execSQL("DROP TRIGGER fail_note");
+      assertTrue(store.recoverDraft());
+    }
+  }
+
+  public void testCloudDraftDiscardDeletesEvenRetainedAudio() throws Exception {
+    File audio = wave("discard-draft.wav");
+    try (NoteStore s = new NoteStore(context)) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "discard-draft",
+              123L,
+              audio.getName(),
+              Prefs.GROQ_URL,
+              "model",
+              "en-US",
+              1,
+              "ready",
+              true,
+              "groq");
+      s.addPending(p);
+      TranscriptDraft draft = s.preparePending(p, "Received cloud text");
+      assertTrue(audio.exists());
+      assertTrue(s.list("").isEmpty());
+      draft.discard();
+      assertFalse(audio.exists());
+      assertTrue(s.pending().isEmpty());
+      assertEquals(0, s.evaluationCount());
+      assertEquals(-1L, draft.resolve("Too late"));
+      assertTrue(s.list("").isEmpty());
+    }
+  }
+
+  public void testCloudDraftResolveCommitsBothTextsBeforeDeletingAudio() throws Exception {
+    File audio = wave("resolve-draft.wav");
+    try (NoteStore s = new NoteStore(context)) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "resolve-draft", 123L, audio.getName(), Prefs.GROQ_URL, "model", "en-US", 1, "ready");
+      s.addPending(p);
+      TranscriptDraft draft = s.preparePending(p, "Received cloud text");
+      TranscriptDraft duplicate =
+          s.preparePending(p, "A second response must not replace the original");
+      assertEquals("Received cloud text", duplicate.receivedText);
+      assertTrue(audio.exists());
+      // A failed local commit must leave both the text and audio retryable.
+      s.getWritableDatabase()
+          .execSQL(
+              "CREATE TRIGGER fail_note BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'Synthetic"
+                  + " full disk'); END");
+      try {
+        draft.resolve("Edited cloud text");
+        throw new AssertionError("Expected local commit failure");
+      } catch (android.database.sqlite.SQLiteException expected) {
+      }
+      assertTrue(audio.exists());
+      assertTrue(s.list("").isEmpty());
+      assertEquals(1, s.pending().size());
+      s.getWritableDatabase().execSQL("DROP TRIGGER fail_note");
+      long id = draft.resolve("Edited cloud text");
+      assertTrue(id > 0);
+      assertFalse(audio.exists());
+      assertEquals(-1L, duplicate.resolve("Duplicate"));
+      assertEquals(1, s.list("").size());
+      assertEquals("Received cloud text", s.list("").get(0).originalText);
+      assertEquals("Edited cloud text", s.list("").get(0).text);
+      assertEquals(123L, s.list("").get(0).created);
+      assertTrue(s.pending().isEmpty());
+    }
+  }
+
+  public void testDeletingPendingRecordingAlsoDiscardsItsCompletedDraft() throws Exception {
+    File audio = wave("deleted-draft.wav");
+    TranscriptDraft draft;
+    try (NoteStore s = new NoteStore(context)) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "deleted-draft", 1L, audio.getName(), Prefs.GROQ_URL, "model", "en-US", 1, "ready");
+      s.addPending(p);
+      draft = s.preparePending(p, "Discarded completed text");
+      s.removePending(p.id);
+    }
+    assertEquals(-1L, draft.resolve("Must not come back"));
+    CloudJobs.recover(context);
+    try (NoteStore s = new NoteStore(context)) {
+      assertTrue(s.list("").isEmpty());
+      assertTrue(s.pending().isEmpty());
+    }
+    assertFalse(audio.exists());
+  }
+
+  public void testCloudDraftRecoveryKeepsRetentionAndNeverCopies() throws Exception {
+    File audio = wave("recover-draft.wav");
+    instrumentation
+        .getUiAutomation()
+        .adoptShellPermissionIdentity("android.permission.READ_CLIPBOARD_IN_BACKGROUND");
+    Prefs.get(context).edit().putBoolean("copy", true).commit();
+    Prefs.copy(context, "Existing clipboard");
+    try (NoteStore s = new NoteStore(context)) {
+      NoteStore.Pending p =
+          new NoteStore.Pending(
+              "recover-draft",
+              123L,
+              audio.getName(),
+              Prefs.GROQ_URL,
+              "model",
+              "en-US",
+              1,
+              "ready",
+              true,
+              "groq");
+      s.addPending(p);
+      s.preparePending(p, "Recovered cloud text");
+      s.getWritableDatabase().execSQL("UPDATE transcript_drafts SET owner='previous-process'");
+    }
+    CloudJobs.recover(context);
+    try (NoteStore s = new NoteStore(context)) {
+      assertEquals(1, s.list("").size());
+      assertEquals("Recovered cloud text", s.list("").get(0).originalText);
+      assertTrue(s.pending().isEmpty());
+      assertEquals(1, s.evaluationCount());
+      assertFalse(s.recoverDraft());
+    }
+    assertTrue(audio.exists());
+    main(
+        () ->
+            assertEquals(
+                "Existing clipboard",
+                ((ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE))
+                    .getPrimaryClip()
+                    .getItemAt(0)
+                    .getText()
+                    .toString()));
+    instrumentation.getUiAutomation().dropShellPermissionIdentity();
+  }
+
+  public void testCloudResultCanWaitForResolution() throws Exception {
+    groq();
+    Audio audio = new Audio();
+    TranscriptDraft[] result = new TranscriptDraft[1];
+    HushTests.Capture waiting =
+        new HushTests.Capture() {
+          public void ready(TranscriptDraft draft, boolean provisional) {
+            result[0] = draft;
+          }
+        };
+    CloudDictationEngine[] engine = new CloudDictationEngine[1];
+    main(
+        () -> {
+          engine[0] =
+              new CloudDictationEngine(
+                  context,
+                  waiting,
+                  () -> audio,
+                  new CloudClient(url -> new Http(200, "{\"text\":\"Received cloud words\"}")));
+          engine[0].start(false);
+        });
+    audio.waitForFrames();
+    main(engine[0]::stop);
+    await(() -> result[0] != null || waiting.saved > 0);
+    main(
+        () -> {
+          assertEquals(0, waiting.saved);
+          assertNotNull(result[0]);
+          engine[0].close();
+        });
+    try (NoteStore s = new NoteStore(context)) {
+      assertTrue(s.list("").isEmpty());
+      assertEquals("draft", s.pending().get(0).state);
+      File recorded = new File(CloudJobs.directory(context), s.pending().get(0).file);
+      assertTrue(recorded.exists());
+      result[0].discard();
+      assertFalse(recorded.exists());
+      assertTrue(s.list("").isEmpty());
+      assertTrue(s.pending().isEmpty());
+    }
+  }
+
+  public void testCompletedCloudRetryKeepsReceivedMetadataWithoutAnotherUpload() throws Exception {
+    File audio = wave("completed-retry.wav");
+    NoteStore.Pending p =
+        new NoteStore.Pending(
+            "completed-retry",
+            123L,
+            audio.getName(),
+            Prefs.GROQ_URL,
+            "received-model",
+            "en-US",
+            1,
+            "ready",
+            true,
+            "received-provider");
+    try (NoteStore s = new NoteStore(context)) {
+      s.addPending(p);
+      s.preparePending(p, "Already received text");
+      // Settings may have changed after a local commit failure. The staged response still
+      // belongs to the provider/model that produced it.
+      s.configurePending(
+          p.id, "https://example.com/transcribe", "new-model", "ko-KR", "new-provider");
+    }
+    CountDownLatch completed = new CountDownLatch(1);
+    int[] uploads = {0};
+    CloudJobs.submit(
+        context,
+        p,
+        new CloudClient(
+            url -> {
+              uploads[0]++;
+              throw new IOException("Unexpected upload");
+            }),
+        new CloudJobs.Result() {
+          public void complete(String text, long id) {
+            completed.countDown();
+          }
+
+          public void failed(String message) {
+            completed.countDown();
+          }
+        });
+    assertTrue(completed.await(10, TimeUnit.SECONDS));
+    assertEquals(0, uploads[0]);
+    try (NoteStore s = new NoteStore(context);
+        android.database.Cursor c =
+            s.getReadableDatabase()
+                .rawQuery("SELECT original_text,provider,model FROM evaluation", null)) {
+      assertEquals(1, s.list("").size());
+      assertEquals("Already received text", s.list("").get(0).originalText);
+      assertEquals("en-US", s.list("").get(0).language);
+      assertTrue(c.moveToFirst());
+      assertEquals("Already received text", c.getString(0));
+      assertEquals("received-provider", c.getString(1));
+      assertEquals("received-model", c.getString(2));
+    }
+    assertTrue(audio.exists());
   }
 
   public void testPendingCommitIsAtomicAndDoesNotDuplicate() throws Exception {

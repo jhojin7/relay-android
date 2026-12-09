@@ -30,7 +30,7 @@ The language option **Auto** omits the language hint for cloud providers. Androi
 
 ## Privacy and failures
 
-- Transcripts and recovery drafts are in app-private SQLite. Cloud and device-transfer backups are disabled. No analytics or ads.
+- Transcripts and recovery drafts are in app-private SQLite. Each new note keeps the received transcription and its final text. Interrupted completed drafts recover into Notes without copying or pasting. The current recorder resolves completed drafts immediately. Cloud and device-transfer backups are disabled. No analytics or ads.
 - API keys are encrypted with an Android Keystore AES-GCM key and authenticated to their exact endpoint URL. No plaintext keys are stored, shown in logs, or sent to another endpoint after a configuration change.
 - Cloud recording uses 16 kHz mono PCM WAV. Audio is uploaded **after capture stops**. HTTPS redirects are refused rather than forwarding credentials. API use follows the provider account's limits and billing.
 - By default, audio is deleted after the returned transcript is committed locally. Failed/interrupted recordings remain in **Pending recordings** for retry or deletion.
