@@ -540,9 +540,7 @@ public final class MainActivity extends Activity {
     accessibility.addView(
         Ui.text(
             this,
-            "Reads the focused field only during an explicit dictation. No screenshots. Your"
-                + " keyboard stays selected. Relay must also be the default assistant for recording"
-                + " from the overlay.",
+            getString(R.string.accessibility_disclosure),
             14,
             Ui.muted(this)));
     accessibility.addView(

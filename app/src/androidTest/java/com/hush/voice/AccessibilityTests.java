@@ -76,7 +76,7 @@ public final class AccessibilityTests {
         () -> assertNotNull(find(settings.getWindow().getDecorView(), "Accessibility connected")));
     i.runOnMainSync(
         () -> {
-          assertTrue(RelayAccessibilityService.connected().state().field == null);
+          assertTrue(RelayAccessibilityService.connected() .state().eligibleFieldFocused == false);
           assertNotNull(RelayAccessibilityService.connected().overlayWindowManager());
         });
     activity =
@@ -95,13 +95,13 @@ public final class AccessibilityTests {
               500);
         });
     await(() -> RelayAccessibilityService.connected().state().keyboardVisible);
-    assertNull(RelayAccessibilityService.connected().state().field);
+    assertFalse(RelayAccessibilityService.connected().state().eligibleFieldFocused);
     i.runOnMainSync(
         () -> {
           RelayAccessibilityService.connected().ownPackage = name -> false;
           activity.second.requestFocus();
         });
-    await(() -> RelayAccessibilityService.connected().state().field != null);
+    await(() -> RelayAccessibilityService.connected().state().eligibleFieldFocused);
     assertTrue(RelayAccessibilityService.connected().state().keyboardTop >= 0);
     i.runOnMainSync(
         () -> {
@@ -109,19 +109,20 @@ public final class AccessibilityTests {
           activity.second.requestFocus();
           activity.second.setSelection(2);
         });
-    await(
-        () ->
-            RelayAccessibilityService.connected().state().field != null
-                && RelayAccessibilityService.connected().state().field.selectionStart == 2);
+    i.runOnMainSync(() -> {
+      RelayAccessibilityService.Field target = RelayAccessibilityService.connected().captureTarget();
+      assertNotNull(target);
+      assertTrue(target.selectionStart == 2);
+    });
     i.runOnMainSync(
         () ->
             activity
                 .getSystemService(InputMethodManager.class)
                 .hideSoftInputFromWindow(activity.second.getWindowToken(), 0));
     await(() -> !RelayAccessibilityService.connected().state().keyboardVisible);
-    assertNotNull(RelayAccessibilityService.connected().state().field);
+    assertTrue(RelayAccessibilityService.connected().state().eligibleFieldFocused);
     i.runOnMainSync(() -> activity.password.requestFocus());
-    await(() -> RelayAccessibilityService.connected().state().field == null);
+    await(() -> RelayAccessibilityService.connected() .state().eligibleFieldFocused == false);
     i.runOnMainSync(() -> activity.finish());
     i.waitForIdleSync();
     // Exercise the lifecycle gap independently of Android's usually immediate reconnect.

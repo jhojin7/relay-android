@@ -28,7 +28,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
 
   private static final CopyOnWriteArraySet<Listener> listeners = new CopyOnWriteArraySet<>();
   private static volatile RelayAccessibilityService instance;
-  private volatile State state = new State(false, -1, null);
+  private volatile State state = new State(false, -1, false, false);
   private WindowManager overlay;
   // Package-private seam for the in-process instrumentation fixture. Production uses own package.
   java.util.function.Predicate<CharSequence> ownPackage =
@@ -56,12 +56,13 @@ public final class RelayAccessibilityService extends AccessibilityService {
     /** Screen-coordinate top edge; -1 when unavailable or hidden. */
     public final int keyboardTop;
 
-    public final Field field;
+    public final boolean eligibleFieldFocused, relayFieldFocused;
 
-    private State(boolean visible, int top, Field field) {
+    private State(boolean visible, int top, boolean eligible, boolean own) {
       keyboardVisible = visible;
       keyboardTop = top;
-      this.field = field;
+      eligibleFieldFocused = eligible;
+      relayFieldFocused = own;
     }
   }
 
@@ -126,18 +127,28 @@ public final class RelayAccessibilityService extends AccessibilityService {
         }
       }
     }
-    Field field = null;
-    AccessibilityNodeInfo root = getRootInActiveWindow();
-    if (root != null) {
-      AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-      if (focused != null
-          && focused.isEditable()
-          && !focused.isPassword()
-          && focused.getPackageName() != null
-          && !ownPackage.test(focused.getPackageName())) field = new Field(focused);
-    }
-    state = new State(visible, top, field);
+    AccessibilityNodeInfo focused = focusedInput();
+    boolean own = focused != null && focused.getPackageName() != null
+        && ownPackage.test(focused.getPackageName());
+    state = new State(visible, top, eligible(focused), own);
     notifyListeners();
+  }
+
+  private AccessibilityNodeInfo focusedInput() {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    return root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+  }
+
+  private boolean eligible(AccessibilityNodeInfo node) {
+    return node != null && node.isEditable() && !node.isPassword()
+        && node.getPackageName() != null && !ownPackage.test(node.getPackageName());
+  }
+
+  /** Capture only at explicit dictation invocation; never retained by continuous state. */
+  public Field captureTarget() {
+    if (instance != this) return null;
+    AccessibilityNodeInfo node = focusedInput();
+    return eligible(node) ? new Field(node) : null;
   }
 
   /** Valid only for this connected service lifetime; remove owned views on disconnect. */
@@ -157,7 +168,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
     if (instance != this) return;
     instance = null;
     overlay = null;
-    state = new State(false, -1, null);
+    state = new State(false, -1, false, false);
     notifyListeners();
   }
 
