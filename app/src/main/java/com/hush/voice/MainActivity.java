@@ -522,7 +522,8 @@ public final class MainActivity extends Activity {
     Ui.gap(dict, 20);
     dict.addView(Ui.bold(this, "Paste countdown", 16, Ui.onSurface(this)));
     int delay = Prefs.countdownMillis(this);
-    String countdown = delay == 0 ? "Off" : (delay / 1000.0) + " s";
+    String countdown =
+        delay == 0 ? "Off" : (delay % 1000 == 0 ? Integer.toString(delay / 1000) : "1.5") + " s";
     dict.addView(
         Ui.button(
             this,
