@@ -237,7 +237,8 @@ final class RecordingOverlay implements DictationEngine.Listener {
 
   @Override
   public void error(String message, DictationEngine.Failure failure) {
-    if (!closed && !terminal)
+    // A draft already in Ready (e.g. partial system speech before a late error) stays usable.
+    if (!closed && !terminal && draft == null)
       finishBriefly(
           failure == DictationEngine.Failure.TRANSCRIPTION_AUDIO_KEPT
               ? "Transcription failed · Audio kept"

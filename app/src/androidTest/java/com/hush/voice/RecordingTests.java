@@ -504,6 +504,7 @@ public final class RecordingTests {
                   !CloudJobs.any()
                       && RecordingService.current != null
                       && find(RecordingService.current.pill, "✓") != null);
+          assertTrue(CloudJobs.directory(context).listFiles().length > 0);
           i.runOnMainSync(() -> RecordingService.current.discard());
         }
         if (scenario == 4)
