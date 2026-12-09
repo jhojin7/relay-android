@@ -174,17 +174,44 @@ public final class CloudTests {
     String body = http.sent.toString(StandardCharsets.ISO_8859_1.name());
     assertTrue(body.contains("name=\"model\"\r\n\r\nwhisper-large-v3-turbo"));
     assertTrue(body.contains("name=\"language\"\r\n\r\nko\r\n"));
+    assertFalse(body.contains("name=\"prompt\""));
     assertTrue(body.contains("filename=\"recording.wav\""));
     assertTrue(body.contains("RIFF"));
     assertTrue(http.disconnected);
   }
 
-  public void testAutoLanguageOmitsHint() throws Exception {
-    Http http = new Http(200, "{\"text\":\"Auto language\"}");
-    new CloudClient(url -> http)
-        .transcribe(wave("auto.wav"), Prefs.GROQ_URL, "provider/model:2026", "", "auto");
-    assertFalse(http.sent.toString().contains("name=\"language\""));
-    assertNull(http.getRequestProperty("Authorization"));
+  public void testAutoLanguageOmitsHintAndAddsMixedPrompt() throws Exception {
+    for (String endpoint : new String[] {Prefs.GROQ_URL, "https://example.com/transcriptions"}) {
+      Http http = new Http(200, "{\"text\":\"Auto language\"}");
+      Prefs.get(context)
+          .edit()
+          .putString("provider", endpoint.equals(Prefs.GROQ_URL) ? "groq" : "custom")
+          .commit();
+      new CloudClient(url -> http)
+          .transcribe(
+              wave("auto.wav"), endpoint, "provider/model:2026", "", Prefs.language(context));
+      String body = http.sent.toString(StandardCharsets.UTF_8.name());
+      assertFalse(body.contains("name=\"language\""));
+      String prompt = CloudClient.transcriptionPrompt();
+      assertTrue(body.contains("name=\"prompt\"\r\n\r\n" + prompt + "\r\n"));
+      assertTrue(prompt.getBytes(StandardCharsets.UTF_8).length <= 224);
+      assertNull(http.getRequestProperty("Authorization"));
+    }
+  }
+
+  public void testLanguageDefaultsAndSavedChoices() {
+    Prefs.get(context).edit().remove("language").putString("provider", "groq").commit();
+    assertEquals("auto", Prefs.language(context));
+    Prefs.get(context).edit().putString("provider", "custom").commit();
+    assertEquals("auto", Prefs.language(context));
+    for (String provider : new String[] {"device", "system"}) {
+      Prefs.get(context).edit().putString("provider", provider).commit();
+      assertEquals(java.util.Locale.getDefault().toLanguageTag(), Prefs.language(context));
+    }
+    Prefs.get(context).edit().putString("provider", "groq").putString("language", "ko-KR").commit();
+    assertEquals("ko-KR", Prefs.language(context));
+    Prefs.get(context).edit().putString("language", "auto").commit();
+    assertEquals("auto", Prefs.language(context));
   }
 
   public void testAuthenticationAndQuotaErrors() throws Exception {

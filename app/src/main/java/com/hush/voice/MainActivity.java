@@ -341,7 +341,7 @@ public final class MainActivity extends Activity {
       Ui.gap(tile, 10);
       int count = n.text.trim().split("\\s+").length;
       tile.addView(
-          Ui.text(this, count + " words  ·  " + n.language.toUpperCase(Locale.ROOT), 10, Ui.MUTED));
+          Ui.text(this, count + " words  ·  " + Prefs.languageLabel(n.language), 10, Ui.MUTED));
       tile.setOnClickListener(v -> note(n));
       tile.setFocusable(true);
       tile.setContentDescription("Open note: " + n.text);
@@ -457,7 +457,7 @@ public final class MainActivity extends Activity {
         Ui.text(
             this,
             Prefs.language(this).equals("auto")
-                ? "Auto (cloud) / device language (Android)"
+                ? "Mixed Korean/English (cloud) / device language (Android)"
                 : Locale.forLanguageTag(Prefs.language(this)).getDisplayName(),
             14,
             Ui.MUTED));
@@ -722,7 +722,7 @@ public final class MainActivity extends Activity {
 
   private void language() {
     String[] names = {
-      "Auto",
+      "Mixed Korean/English (cloud) / device language (Android)",
       "Device language",
       "English (US)",
       "한국어",

@@ -11,7 +11,13 @@ final class Prefs {
   }
 
   static String language(Context c) {
-    return get(c).getString("language", Locale.getDefault().toLanguageTag());
+    // Preserve explicit choices; only cloud providers change the implicit default.
+    return get(c).getString("language", cloud(c) ? "auto" : Locale.getDefault().toLanguageTag());
+  }
+
+  /** Short label for a stored language tag; cloud "auto" means the mixed Korean/English prompt. */
+  static String languageLabel(String tag) {
+    return "auto".equals(tag) ? "MIXED" : tag.toUpperCase(Locale.ROOT);
   }
 
   static String provider(Context c) {

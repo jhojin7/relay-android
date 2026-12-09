@@ -56,6 +56,13 @@ final class CloudClient {
     return c;
   }
 
+  static String transcriptionPrompt() {
+    // Keep style guidance and future dictionary additions here. This short example's UTF-8
+    // byte count is below 224, a conservative upper bound for Whisper's byte-level tokens.
+    // Any future dictionary additions must share Groq's total 224-token budget.
+    return "오늘 meeting에서 deadline이랑 API 얘기했어요.";
+  }
+
   String transcribe(File audio, String address, String model, String key, String language)
       throws IOException {
     URL url = endpoint(address);
@@ -72,7 +79,9 @@ final class CloudClient {
       ByteArrayOutputStream prefix = new ByteArrayOutputStream();
       field(prefix, boundary, "model", model);
       field(prefix, boundary, "response_format", "json");
-      if (!language.equals("auto")) {
+      if (language.equals("auto")) {
+        field(prefix, boundary, "prompt", transcriptionPrompt());
+      } else {
         String code = Locale.forLanguageTag(language).getLanguage();
         if (!code.isEmpty()) field(prefix, boundary, "language", code);
       }
