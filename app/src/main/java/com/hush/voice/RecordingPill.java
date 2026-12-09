@@ -17,7 +17,7 @@ final class RecordingPill extends LinearLayout {
   private TextView edit, confirm;
   private float progress;
   private boolean showProgress;
-  private Runnable dismiss;
+  private Runnable dismiss, pause;
   private float downX, downY;
 
   RecordingPill(Context context, Runnable discard) {
@@ -68,10 +68,7 @@ final class RecordingPill extends LinearLayout {
     // Draw the fill along the bottom edge without taking space from the transcript.
     setWillNotDraw(false);
     dismiss = save;
-    if (android.os.Build.VERSION.SDK_INT >= 33 && findOnBackInvokedDispatcher() != null)
-      findOnBackInvokedDispatcher()
-          .registerOnBackInvokedCallback(
-              android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, save::run);
+    this.pause = pause;
   }
 
   void progress(float fraction) {
@@ -101,17 +98,9 @@ final class RecordingPill extends LinearLayout {
   }
 
   @Override
-  public boolean dispatchKeyEvent(android.view.KeyEvent event) {
-    if (dismiss != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {
-      if (event.getAction() == android.view.KeyEvent.ACTION_UP) dismiss.run();
-      return true;
-    }
-    return super.dispatchKeyEvent(event);
-  }
-
-  @Override
   public boolean dispatchTouchEvent(android.view.MotionEvent event) {
     if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+      if (pause != null) pause.run();
       downX = event.getX();
       downY = event.getY();
     } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP
@@ -140,6 +129,17 @@ final class RecordingPill extends LinearLayout {
     meter.level(value);
   }
 
+  void resolving() {
+    cancel.setVisibility(GONE);
+    if (edit != null) edit.setVisibility(GONE);
+    if (confirm != null) confirm.setVisibility(GONE);
+    label.setOnClickListener(null);
+    dismiss = null;
+    pause = null;
+    showProgress = false;
+    invalidate();
+  }
+
   void terminal(String text) {
     recording(false);
     label(text);
@@ -151,6 +151,7 @@ final class RecordingPill extends LinearLayout {
     showProgress = false;
     invalidate();
     dismiss = null;
+    pause = null;
   }
 
   private static final class Meter extends View {

@@ -149,11 +149,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
     handler.removeCallbacks(tick);
     countdown = Prefs.countdownMillis(context);
     readyAt = SystemClock.elapsedRealtime();
-    // Ready owns Back, but is above the IME and does not open an editor connection.
-    params.flags =
-        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-            | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
-    windows.updateViewLayout(pill, params);
+    // Keep the target editor and its input connection focused throughout Ready.
     pill.ready(draft.receivedText, this::confirm, this::beginEditing, this::saveWithoutPaste);
     if (countdown == 0) pill.pauseCountdown();
     else countdownTick.run();
@@ -171,6 +167,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
     if (closed || terminal || resolving || draft == null) return;
     resolving = true; // Set BEFORE scheduling or dispatching: countdown and ✓ can race.
     handler.removeCallbacks(countdownTick);
+    pill.resolving();
     params.flags =
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
@@ -185,7 +182,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
             boolean pasted = false;
             try {
               pasted = accessibility.paste(target, draft.receivedText);
-            } catch (RuntimeException uncertainDispatch) {
+            } catch (RelayAccessibilityService.UncertainDispatch uncertainDispatch) {
               // A dispatch may have reached the editor. Never retry or copy on an uncertain result.
               resolveReady("Saved");
               return;
@@ -223,7 +220,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
     TranscriptDraft pending = draft;
     draft = null;
     try {
-      if (pending.resolve(pending.receivedText) <= 0) {
+      if (pending.resolve(pending.receivedText) <= 0 && !"Pasted".equals(message)) {
         finishBriefly("Recording is no longer pending");
         return;
       }
@@ -265,7 +262,9 @@ final class RecordingOverlay implements DictationEngine.Listener {
   }
 
   void stop() {
-    if (!closed && !terminal && draft == null) engine.stop();
+    if (closed) return;
+    if (draft != null || terminal) close();
+    else engine.stop();
   }
 
   boolean finished() {
