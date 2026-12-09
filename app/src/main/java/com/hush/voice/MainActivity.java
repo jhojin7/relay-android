@@ -68,8 +68,16 @@ public final class MainActivity extends Activity {
       search = state.getString("search", "");
       exportText = state.getString("export", "");
     }
-    if (!DictationEngine.capturing() && store.recoverDraft())
-      Toast.makeText(this, "Recovered your interrupted dictation", Toast.LENGTH_LONG).show();
+    try {
+      if (!DictationEngine.capturing() && store.recoverDraft())
+        Toast.makeText(this, "Recovered your interrupted dictation", Toast.LENGTH_LONG).show();
+    } catch (RuntimeException e) {
+      Toast.makeText(
+              this,
+              "Couldn't recover an interrupted dictation. Free up storage and reopen Relay.",
+              Toast.LENGTH_LONG)
+          .show();
+    }
     CloudJobs.recover(this);
     render();
     handleIntent(getIntent());

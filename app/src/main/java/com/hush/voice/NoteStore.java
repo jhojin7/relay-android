@@ -356,7 +356,11 @@ public final class NoteStore extends SQLiteOpenHelper {
         }
       }
       for (TranscriptDraft draft : interrupted) {
-        if (draft.resolve(draft.receivedText) > 0) recovered = true;
+        try {
+          if (draft.resolve(draft.receivedText) > 0) recovered = true;
+        } catch (RuntimeException e) {
+          // Keep the draft row for the next launch; one failing draft must not block the rest.
+        }
       }
       return recovered;
     }
