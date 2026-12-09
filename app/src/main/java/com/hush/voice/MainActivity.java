@@ -510,6 +510,16 @@ public final class MainActivity extends Activity {
       Ui.gap(dict, 12);
       dict.addView(Ui.button(this, "Download language model", false, this::downloadModel));
     }
+    if (Build.VERSION.SDK_INT >= 33
+        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+      dict.addView(
+          Ui.button(
+              this,
+              "Allow recording notifications",
+              false,
+              () -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 12)));
+    }
     body.addView(dict);
     Ui.gap(body, 20);
     LinearLayout after = card();

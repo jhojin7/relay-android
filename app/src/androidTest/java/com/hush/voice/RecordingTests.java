@@ -37,6 +37,8 @@ public final class RecordingTests {
 
   void setUp() throws Exception {
     context = i.getTargetContext();
+    shell("input keyevent 224");
+    shell("wm dismiss-keyguard");
     context.deleteDatabase("hush.db");
     File[] files = CloudJobs.directory(context).listFiles();
     if (files != null) for (File file : files) file.delete();
@@ -45,6 +47,7 @@ public final class RecordingTests {
     original = RecordingService.engineFactory;
     RecordingService.engineFactory = (c, listener) -> new DictationEngine(c, listener, speech);
     shell("pm grant com.hush.voice android.permission.RECORD_AUDIO");
+    shell("pm grant com.hush.voice android.permission.POST_NOTIFICATIONS");
     shell("appops set com.hush.voice ACCESS_RESTRICTED_SETTINGS allow");
     shell(
         "settings put secure enabled_accessibility_services"
@@ -56,7 +59,7 @@ public final class RecordingTests {
     activity =
         i.startActivitySync(
             new Intent(context, AccessibilityFixtureActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
   }
 
   void tearDown() throws Exception {
@@ -94,15 +97,22 @@ public final class RecordingTests {
     shell("input keyevent 219");
     Thread.sleep(300);
     assertTrue(first == RecordingService.current);
-    i.runOnMainSync(() -> {
-      android.view.WindowMetrics metrics = activity.getWindowManager().getCurrentWindowMetrics();
-      int inset = metrics.getWindowInsets().getInsetsIgnoringVisibility(
-          android.view.WindowInsets.Type.navigationBars() | android.view.WindowInsets.Type.systemGestures()).bottom;
-      int[] position = new int[2];
-      first.pill.getLocationOnScreen(position);
-      assertTrue(inset > 0);
-      assertTrue(position[1] + first.pill.getHeight() <= metrics.getBounds().bottom - inset);
-    });
+    i.runOnMainSync(
+        () -> {
+          android.view.WindowMetrics metrics =
+              activity.getWindowManager().getCurrentWindowMetrics();
+          int inset =
+              metrics
+                  .getWindowInsets()
+                  .getInsetsIgnoringVisibility(
+                      android.view.WindowInsets.Type.navigationBars()
+                          | android.view.WindowInsets.Type.systemGestures())
+                  .bottom;
+          int[] position = new int[2];
+          first.pill.getLocationOnScreen(position);
+          assertTrue(inset > 0);
+          assertTrue(position[1] + first.pill.getHeight() <= metrics.getBounds().bottom - inset);
+        });
     screenshot("pill-recording-synthetic");
     i.runOnMainSync(
         () -> {
@@ -216,15 +226,17 @@ public final class RecordingTests {
         i.runOnMainSync(engine[0]::stop);
         await(CloudJobs::any);
         if (scenario == 1) i.runOnMainSync(() -> RecordingService.current.discard());
-        if (scenario == 4) i.runOnMainSync(() -> context.stopService(new Intent(context, RecordingService.class)));
+        if (scenario == 4)
+          i.runOnMainSync(() -> context.stopService(new Intent(context, RecordingService.class)));
       }
       await(
           () ->
               RecordingService.current == null
                   && !CloudJobs.any()
+                  && !engine[0].busy()
                   && !RecordingOwnership.capturing());
       try (NoteStore store = new NoteStore(context)) {
-        assertTrue(store.list("").size() == (scenario >= 3 ? 1 : 0));
+        assertTrue(store.list("").size() == (scenario == 4 ? 2 : scenario == 3 ? 1 : 0));
         if (scenario >= 3) assertEquals("Synthetic cloud words", store.list("").get(0).text);
         if (scenario == 2) {
           assertTrue(store.pending().size() == 1);
@@ -238,14 +250,61 @@ public final class RecordingTests {
     }
   }
 
+  public void testNotificationStopSavesCapture() throws Exception {
+    invoke();
+    i.runOnMainSync(() -> speech.partial("Synthetic notification words"));
+    android.service.notification.StatusBarNotification[] notifications =
+        context.getSystemService(NotificationManager.class).getActiveNotifications();
+    assertTrue(notifications.length == 1);
+    Notification.Action action = notifications[0].getNotification().actions[0];
+    assertEquals("Stop", action.title.toString());
+    action.actionIntent.send();
+    await(() -> speech.stops > 0);
+    i.runOnMainSync(() -> speech.result("Synthetic notification words"));
+    await(() -> RecordingService.current == null);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").size() == 1);
+    }
+  }
+
+  public void testCaptureFailureKeepsItsExplicitMessage() throws Exception {
+    invoke();
+    i.runOnMainSync(
+        () -> {
+          RecordingOverlay overlay = RecordingService.current;
+          String message = "No speech detected. Audio was kept locally; retry or delete it.";
+          overlay.error(message, DictationEngine.Failure.CAPTURE_AUDIO_KEPT);
+          assertNotNull(find(overlay.pill, message));
+        });
+    await(() -> RecordingService.current == null);
+  }
+
+  public void testScreenOffStopsAndSavesCapture() throws Exception {
+    invoke();
+    i.runOnMainSync(() -> speech.partial("Synthetic screen-off words"));
+    shell("input keyevent 223");
+    try {
+      await(() -> speech.stops > 0);
+      i.runOnMainSync(() -> speech.result("Synthetic screen-off words"));
+      await(() -> RecordingService.current == null);
+      try (NoteStore store = new NoteStore(context)) {
+        assertTrue(store.list("").size() == 1);
+      }
+    } finally {
+      shell("input keyevent 224");
+      shell("wm dismiss-keyguard");
+    }
+  }
+
   public void testOwnershipHandoffClosesPill() throws Exception {
     invoke();
     DictationEngine[] next = new DictationEngine[1];
-    i.runOnMainSync(() -> {
-      speech.partial("Synthetic handoff words");
-      next[0] = new DictationEngine(context, new HushTests.Capture(), new HushTests.Fake());
-      next[0].start(false);
-    });
+    i.runOnMainSync(
+        () -> {
+          speech.partial("Synthetic handoff words");
+          next[0] = new DictationEngine(context, new HushTests.Capture(), new HushTests.Fake());
+          next[0].start(false);
+        });
     await(() -> RecordingService.current == null);
     i.runOnMainSync(() -> next[0].close());
     try (NoteStore store = new NoteStore(context)) {

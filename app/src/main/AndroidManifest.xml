@@ -2,6 +2,7 @@
     <permission android:name="com.hush.voice.INTERNAL" android:protectionLevel="signature" />
     <uses-permission android:name="com.hush.voice.INTERNAL" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
