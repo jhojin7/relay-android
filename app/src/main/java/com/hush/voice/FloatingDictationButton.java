@@ -27,7 +27,7 @@ final class FloatingDictationButton {
           update();
         }
       };
-  private float downX, downY, initialOffset, offset;
+  private float downX, downY, initialOffset, offset, maxOffset;
   private boolean dragging, closed;
 
   FloatingDictationButton(RelayAccessibilityService service) {
@@ -87,8 +87,8 @@ final class FloatingDictationButton {
               if (Math.hypot(event.getRawX() - downX, distance)
                   > ViewConfiguration.get(service).getScaledTouchSlop()) dragging = true;
               if (dragging) {
-                offset =
-                    initialOffset + distance / service.getResources().getDisplayMetrics().density;
+                float density = service.getResources().getDisplayMetrics().density;
+                offset = Math.max(0, Math.min(initialOffset + distance / density, maxOffset));
                 position();
               }
               return true;
@@ -159,6 +159,7 @@ final class FloatingDictationButton {
     int base = service.state().keyboardTop - params.height - gap;
     int min = bounds.top + safe.top + gap;
     float density = service.getResources().getDisplayMetrics().density;
+    maxOffset = Math.max(0, (base - min) / density);
     int y = positionY(base, min, offset, density);
     if (y < 0) {
       hide();

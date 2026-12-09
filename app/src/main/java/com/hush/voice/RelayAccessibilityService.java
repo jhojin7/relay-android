@@ -288,6 +288,7 @@ public final class RelayAccessibilityService extends AccessibilityService {
   private void disconnect() {
     if (instance != this) return;
     handler.removeCallbacks(refreshPending);
+    refreshAt = Long.MAX_VALUE;
     if (floating != null) {
       floating.close();
       floating = null;
