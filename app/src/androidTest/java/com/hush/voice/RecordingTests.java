@@ -177,8 +177,8 @@ public final class RecordingTests {
   public void testCloudPillCancelDeletesAudioAndFailureKeepsAudio() throws Exception {
     Prefs.get(context).edit().putString("provider", "groq").commit();
     CredentialStore.put(context, Prefs.GROQ_URL, "test-only-token");
-    for (int scenario = 0; scenario < 4; scenario++) {
-      if (scenario == 3) {
+    for (int scenario = 0; scenario < 5; scenario++) {
+      if (scenario >= 3) {
         try (NoteStore store = new NoteStore(context)) {
           for (NoteStore.Pending pending : store.pending()) store.removePending(pending.id);
         }
@@ -204,6 +204,7 @@ public final class RecordingTests {
         i.runOnMainSync(engine[0]::stop);
         await(CloudJobs::any);
         if (scenario == 1) i.runOnMainSync(() -> RecordingService.current.discard());
+        if (scenario == 4) i.runOnMainSync(() -> context.stopService(new Intent(context, RecordingService.class)));
       }
       await(
           () ->
@@ -211,8 +212,8 @@ public final class RecordingTests {
                   && !CloudJobs.any()
                   && !RecordingOwnership.capturing());
       try (NoteStore store = new NoteStore(context)) {
-        assertTrue(store.list("").size() == (scenario == 3 ? 1 : 0));
-        if (scenario == 3) assertEquals("Synthetic cloud words", store.list("").get(0).text);
+        assertTrue(store.list("").size() == (scenario >= 3 ? 1 : 0));
+        if (scenario >= 3) assertEquals("Synthetic cloud words", store.list("").get(0).text);
         if (scenario == 2) {
           assertTrue(store.pending().size() == 1);
           assertEquals("failed", store.pending().get(0).state);

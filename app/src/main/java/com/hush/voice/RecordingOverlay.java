@@ -115,7 +115,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
   @Override
   public void ready(TranscriptDraft draft, boolean provisional) {
     if (closed || terminal) {
-      draft.discard();
+      draft.resolve(draft.receivedText);
       return;
     }
     try {
@@ -164,8 +164,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
     generation++;
     handler.removeCallbacksAndMessages(null);
     RelayAccessibilityService.removeListener(changes);
-    // Teardown never resolves an in-flight capture as a note.
-    if (!terminal) engine.cancel();
+    // Only explicit discard deletes audio; detached cloud jobs finish into Notes.
     engine.close();
     if (pill.isAttachedToWindow()) windows.removeViewImmediate(pill);
     finished.run();
