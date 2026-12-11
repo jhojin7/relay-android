@@ -95,6 +95,40 @@ public final class NoteSheetTests {
     }
   }
 
+  /** The showing sheet from the activity's own dialog list. Call on the main thread. */
+  @SuppressWarnings("unchecked")
+  private Dialog openSheetDialog() {
+    try {
+      java.lang.reflect.Field field = MainActivity.class.getDeclaredField("ownedDialogs");
+      field.setAccessible(true);
+      for (Dialog d : (java.util.List<Dialog>) field.get(activity))
+        if (d instanceof NoteSheet && d.isShowing()) return d;
+      return null;
+    } catch (ReflectiveOperationException e) {
+      throw new AssertionError(e);
+    }
+  }
+
+  /** Positive check against the activity's own dialog list, not the active window. */
+  private boolean sheetShowing() {
+    boolean[] showing = new boolean[1];
+    cloud.main(() -> showing[0] = openSheetDialog() != null);
+    return showing[0];
+  }
+
+  private void awaitSheetClosed() {
+    cloud.await(() -> !sheetShowing());
+    settle();
+    assertFalse(sheetShowing());
+  }
+
+  private boolean hasNote(String text) {
+    try (NoteStore store = new NoteStore(context)) {
+      for (NoteStore.Note n : store.list("")) if (n.text.equals(text)) return true;
+      return false;
+    }
+  }
+
   private String stored() {
     try (NoteStore store = new NoteStore(context)) {
       return store.list("").get(0).text;
@@ -120,16 +154,18 @@ public final class NoteSheetTests {
 
   public void testShortTapStillCopies() {
     start();
+    ClipboardManager clipboard =
+        (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+    cloud.main(clipboard::clearPrimaryClip);
     cloud.main(() -> assertTrue(card().performClick()));
     settle();
     cloud.main(
         () -> {
-          ClipboardManager clipboard =
-              (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+          assertNotNull(clipboard.getPrimaryClip());
           assertEquals(
               "Meet at three.", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
         });
-    assertNull(node("Edit note"));
+    assertFalse(sheetShowing());
   }
 
   public void testSaveDisabledUntilTextChanges() {
@@ -141,6 +177,17 @@ public final class NoteSheetTests {
     setText("");
     settle();
     assertFalse(node("Save").isEnabled());
+    // View.performClick ignores the disabled state (as some input paths do); it must not erase
+    // the note.
+    cloud.main(
+        () -> {
+          Dialog sheet = openSheetDialog();
+          assertNotNull(sheet);
+          find(sheet.getWindow().getDecorView(), "Save").performClick();
+        });
+    settle();
+    assertTrue(sheetShowing());
+    assertEquals("Meet at three.", stored());
     setText("Meet at four.");
     cloud.await(() -> node("Save").isEnabled());
   }
@@ -151,7 +198,7 @@ public final class NoteSheetTests {
     cloud.await(() -> node("Save").isEnabled());
     click("Save");
     cloud.await(() -> stored().equals("Meet at four."));
-    cloud.await(() -> node("Edit note") == null);
+    awaitSheetClosed();
     cloud.await(() -> node("Meet at four.") != null);
   }
 
@@ -166,7 +213,7 @@ public final class NoteSheetTests {
     back();
     cloud.await(() -> node("Discard changes?") != null);
     click("Discard");
-    cloud.await(() -> node("Edit note") == null);
+    awaitSheetClosed();
     assertEquals("Meet at three.", stored());
   }
 
@@ -174,10 +221,8 @@ public final class NoteSheetTests {
     openSheet();
     setText("Meet at three. ");
     back();
-    cloud.await(() -> node("Edit note") == null);
-    settle();
+    awaitSheetClosed();
     assertNull(node("Discard changes?"));
-    assertNull(node("Edit note"));
   }
 
   public void testDeleteFromSheetUsesConfirmation() {
@@ -191,7 +236,7 @@ public final class NoteSheetTests {
             return store.list("").isEmpty();
           }
         });
-    cloud.await(() -> node("Edit note") == null);
+    awaitSheetClosed();
   }
 
   public void testCancelledDeleteKeepsSheet() {
@@ -208,13 +253,26 @@ public final class NoteSheetTests {
   public void testListRefreshKeepsSheetEdits() {
     openSheet();
     setText("Meet at four.");
+    try (NoteStore store = new NoteStore(context)) {
+      store.save("Arrived from a cloud job.", "en-US", 2);
+    }
     context.sendBroadcast(
         new Intent("com.hush.voice.NOTES_CHANGED").setPackage(context.getPackageName()),
         "com.hush.voice.INTERNAL");
-    SystemClock.sleep(500);
+    cloud.await(
+        () -> {
+          View[] found = new View[1];
+          cloud.main(
+              () ->
+                  found[0] =
+                      find(activity.getWindow().getDecorView(), "Arrived from a cloud job."));
+          return found[0] != null;
+        });
     settle();
+    assertTrue(sheetShowing());
     assertEquals("Meet at four.", editorText());
-    assertEquals("Meet at three.", stored());
+    assertTrue(hasNote("Meet at three."));
+    assertFalse(hasNote("Meet at four."));
   }
 
   @SuppressWarnings("unchecked")
