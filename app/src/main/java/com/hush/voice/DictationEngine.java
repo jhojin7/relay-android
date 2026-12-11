@@ -381,7 +381,7 @@ final class DictationEngine implements RecognitionListener, DictationController 
           case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
               "Microphone access is blocked. Enable it in Android Settings.";
           case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-                  SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+              SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
               "This language isn't ready. Download its speech model from Settings, or choose"
                   + " another language.";
           case SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
