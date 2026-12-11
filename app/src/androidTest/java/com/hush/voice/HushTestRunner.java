@@ -24,6 +24,7 @@ public final class HushTestRunner extends Instrumentation {
           HushTests.class,
           CloudTests.class,
           EvaluationUiTests.class,
+          NoteSheetTests.class,
           AccessibilityTests.class,
           RecordingTests.class
         })

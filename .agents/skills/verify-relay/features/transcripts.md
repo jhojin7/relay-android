@@ -8,9 +8,9 @@
 
 ## How to get to it (user POV)
 
-Notes → search or open a transcript. Use Save changes, Copy, Share, Export or
-Delete in the editor. Export at the top of Notes exports all notes as TXT;
-Settings → Storage → Export transcripts is the second entry point.
+Notes → search, or long-press a note → edit, then Save, Copy, Share or Delete
+in one sheet. A short tap copies. Export at the top of Notes exports all notes as
+TXT; Settings → Storage → Export transcripts is the second entry point.
 
 ## Driving it with control.py
 

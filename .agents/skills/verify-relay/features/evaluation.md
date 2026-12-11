@@ -12,9 +12,9 @@
 ## How to get to it (user POV)
 
 Settings → scroll to Evaluation data → Keep recordings for evaluation.
-Choose Groq/Custom API and record. Notes → open transcript → Save changes edits
-the current text. Settings → Export evaluation ZIP → choose a location → Save.
-Notes → open transcript → Delete → confirm deletes retained data too.
+Choose Groq/Custom API and record. Notes → long-press → edit → Save edits the
+current text. Settings → Export evaluation ZIP → choose a location → Save.
+Notes → long-press → Delete → confirm deletes retained data too.
 
 ## Driving it with control.py
 
