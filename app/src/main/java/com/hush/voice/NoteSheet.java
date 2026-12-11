@@ -94,7 +94,9 @@ final class NoteSheet extends Dialog {
                 "Save",
                 true,
                 () -> {
-                  actions.save(input.getText().toString().trim());
+                  // Accessibility clicks bypass the disabled state; check again.
+                  if (!canSave()) return;
+                  actions.save(trimmed());
                   dismiss();
                 }));
     row.addView(save);
@@ -143,8 +145,12 @@ final class NoteSheet extends Dialog {
     return !trimmed().equals(note.text.trim());
   }
 
+  private boolean canSave() {
+    return hasChanges() && !trimmed().isEmpty();
+  }
+
   private void updateSave() {
-    boolean enabled = hasChanges() && !trimmed().isEmpty();
+    boolean enabled = canSave();
     save.setEnabled(enabled);
     save.setAlpha(enabled ? 1f : 0.38f);
   }

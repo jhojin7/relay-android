@@ -397,6 +397,7 @@ public final class MainActivity extends Activity {
   }
 
   private void openNote(NoteStore.Note n) {
+    for (Dialog d : ownedDialogs) if (d instanceof NoteSheet && d.isShowing()) return;
     NoteSheet[] sheet = new NoteSheet[1];
     sheet[0] =
         new NoteSheet(
