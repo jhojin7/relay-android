@@ -13,7 +13,7 @@ final class CloudConfigDialog {
     fields.addView(
         Ui.text(
             activity,
-            "Audio is uploaded after recording stops. Transcripts are saved locally. Use a"
+            "Audio is uploaded after recording stops. Notes are saved locally. Use a"
                 + " transcription model supported by this provider.",
             14,
             Ui.muted(activity)));

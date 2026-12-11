@@ -248,8 +248,8 @@ public final class MainActivity extends Activity {
     input.setTextColor(Ui.onSurface(this));
     input.setTextSize(14);
     input.setHintTextColor(Ui.muted(this));
-    input.setHint("Search transcripts");
-    input.setContentDescription("Search local transcripts");
+    input.setHint("Search notes");
+    input.setContentDescription("Search local notes");
     input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
     Ui.pad(input, 12, 12, 12);
     input.setText(search);
@@ -286,7 +286,7 @@ public final class MainActivity extends Activity {
       empty.addView(
           Ui.bold(
               this,
-              search.trim().isEmpty() ? "No transcripts yet" : "No matching notes",
+              search.trim().isEmpty() ? "No notes yet" : "No matching notes",
               17,
               Ui.onSurface(this)));
       Ui.gap(empty, 6);
@@ -432,7 +432,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this)
             .setTitle("Delete this note?")
             .setMessage(
-                "This permanently deletes the local transcript and any saved evaluation audio and"
+                "This permanently deletes the local note and any saved evaluation audio and"
                     + " original transcription.")
             .setNegativeButton("Keep", null)
             .setPositiveButton(
@@ -525,7 +525,7 @@ public final class MainActivity extends Activity {
         Ui.text(
             this,
             Prefs.cloud(this)
-                ? "Audio is uploaded to the selected provider after recording. Transcripts stay in"
+                ? "Audio is uploaded to the selected provider after recording. Notes stay in"
                     + " local history."
                 : Prefs.offline(this)
                     ? "Uses Android's on-device speech engine."
@@ -643,7 +643,7 @@ public final class MainActivity extends Activity {
             "Applies to cloud recordings started while enabled. Keeps original audio and"
                 + " transcription with your latest edits, provider and model on this device."
                 + " Android speech recordings are not collected. Turning this off keeps previously"
-                + " saved data. Delete a transcript to delete its saved audio too. Export before"
+                + " saved data. Delete a note to delete its saved audio too. Export before"
                 + " uninstalling.",
             13,
             Ui.muted(this)));
@@ -659,15 +659,15 @@ public final class MainActivity extends Activity {
     storage.addView(
         Ui.text(
             this,
-            "Transcripts are stored in private app storage. Unless evaluation retention is enabled,"
+            "Notes are stored in private app storage. Unless evaluation retention is enabled,"
                 + " cloud audio is deleted after successful transcription. Failed recordings remain"
                 + " available for retry or deletion. API"
                 + " keys are encrypted with Android Keystore.\n\n"
-                + "Export before uninstalling to keep your transcripts.",
+                + "Export before uninstalling to keep your notes.",
             13,
             Ui.muted(this)));
     Ui.gap(storage, 12);
-    storage.addView(Ui.button(this, "Export transcripts", false, this::exportAll));
+    storage.addView(Ui.button(this, "Export notes", false, this::exportAll));
     body.addView(storage);
     Ui.gap(body, 20);
     body.addView(Ui.text(this, "Relay 1.1.0", 12, Ui.muted(this)));
@@ -973,7 +973,7 @@ public final class MainActivity extends Activity {
     startActivity(
         Intent.createChooser(
             new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
-            "Share transcript"));
+            "Share note"));
   }
 
   private void exportAll() {
@@ -982,7 +982,7 @@ public final class MainActivity extends Activity {
       Toast.makeText(this, "No notes to export yet", Toast.LENGTH_SHORT).show();
       return;
     }
-    StringBuilder out = new StringBuilder("Relay · local transcripts\n\n");
+    StringBuilder out = new StringBuilder("Relay · local notes\n\n");
     for (NoteStore.Note n : notes) {
       out.append(new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(new Date(n.created)))
           .append(" · ")

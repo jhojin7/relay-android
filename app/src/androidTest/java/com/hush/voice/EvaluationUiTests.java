@@ -326,7 +326,7 @@ public final class EvaluationUiTests {
 
   private EditText findSearch(View view) {
     if (view instanceof EditText edit
-        && "Search local transcripts".contentEquals(edit.getContentDescription())) return edit;
+        && "Search local notes".contentEquals(edit.getContentDescription())) return edit;
     if (view instanceof ViewGroup group)
       for (int i = 0; i < group.getChildCount(); i++) {
         EditText found = findSearch(group.getChildAt(i));

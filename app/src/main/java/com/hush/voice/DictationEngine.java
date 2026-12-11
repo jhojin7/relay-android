@@ -143,7 +143,7 @@ final class DictationEngine implements RecognitionListener, DictationController 
     if (active) return;
     if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
         != PackageManager.PERMISSION_GRANTED) {
-      listener.error("Allow microphone access in Hush to start dictating.");
+      listener.error("Allow microphone access in Relay to start dictating.");
       return;
     }
     boolean local = Prefs.offline(context);
@@ -267,7 +267,8 @@ final class DictationEngine implements RecognitionListener, DictationController 
       TranscriptDraft draft = store.prepareDraft(t, language, elapsed);
       listener.ready(draft, provisional || provisionalSegments);
     } catch (RuntimeException e) {
-      listener.error("Couldn't finish saving. Your recovered draft will appear when Hush reopens.");
+      listener.error(
+          "Couldn't finish saving. Your recovered draft will appear when Relay reopens.");
     }
   }
 
