@@ -1220,7 +1220,7 @@ public final class CloudTests {
         () -> {
           assertNull(find(a.getWindow().getDecorView(), "  Hold to dictate"));
           assertNull(find(a.getWindow().getDecorView(), "Hold or tap to talk"));
-          assertNotNull(find(a.getWindow().getDecorView(), "No transcripts yet"));
+          assertNotNull(find(a.getWindow().getDecorView(), "No notes yet"));
           a.finish();
         });
   }

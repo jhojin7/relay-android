@@ -130,7 +130,7 @@ public final class EvaluationUiTests {
       Instrumentation.ActivityMonitor monitor =
           instrumentation.addMonitor(MainActivity.class.getName(), null, false);
       try {
-        final AlertDialog[] dialog = new AlertDialog[1];
+        final Dialog[] dialog = new Dialog[1];
         cloud.main(
             () -> {
               try {
@@ -138,9 +138,11 @@ public final class EvaluationUiTests {
                 if (methodName.equals("deleteNote")) {
                   try (NoteStore store = new NoteStore(context)) {
                     store.save("Keep this note", "en-US", 1);
-                    method = MainActivity.class.getDeclaredMethod(methodName, NoteStore.Note.class);
+                    method =
+                        MainActivity.class.getDeclaredMethod(
+                            methodName, NoteStore.Note.class, Runnable.class);
                     method.setAccessible(true);
-                    method.invoke(activity, store.list("").get(0));
+                    method.invoke(activity, store.list("").get(0), null);
                   }
                 } else {
                   method = MainActivity.class.getDeclaredMethod(methodName);
@@ -149,7 +151,7 @@ public final class EvaluationUiTests {
                 }
                 java.lang.reflect.Field field = MainActivity.class.getDeclaredField("ownedDialogs");
                 field.setAccessible(true);
-                dialog[0] = ((java.util.List<AlertDialog>) field.get(activity)).get(0);
+                dialog[0] = ((java.util.List<Dialog>) field.get(activity)).get(0);
                 assertTrue(dialog[0].isShowing());
                 activity.recreate();
               } catch (ReflectiveOperationException e) {
@@ -248,7 +250,7 @@ public final class EvaluationUiTests {
                 (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
             assertEquals(
                 "Final wording", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
-            assertNull(find(root, "Edit transcript"));
+            assertNull(find(root, "Edit note"));
             EditText search = findSearch(root);
             assertNotNull(search);
             search.setText("missing words");
@@ -324,7 +326,7 @@ public final class EvaluationUiTests {
 
   private EditText findSearch(View view) {
     if (view instanceof EditText edit
-        && "Search local transcripts".contentEquals(edit.getContentDescription())) return edit;
+        && "Search local notes".contentEquals(edit.getContentDescription())) return edit;
     if (view instanceof ViewGroup group)
       for (int i = 0; i < group.getChildCount(); i++) {
         EditText found = findSearch(group.getChildAt(i));
@@ -442,17 +444,14 @@ public final class EvaluationUiTests {
             ((View) sample.getParent()).performLongClick();
           });
       instrumentation.waitForIdleSync();
-      cloud.await(() -> node("Edit") != null);
-      assertTrue(node("Edit").performAction(AccessibilityNodeInfo.ACTION_CLICK));
-      cloud.await(() -> node("Edit transcript") != null);
+      cloud.await(() -> node("Edit note") != null);
       Bundle edit = new Bundle();
       edit.putCharSequence(
           AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
           "Evaluation sample: meet at three.");
-      assertTrue(
-          node("Edit transcript").performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit));
+      assertTrue(node("Edit note").performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit));
       screenshot("transcript-correction");
-      assertTrue(node("Save changes").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertTrue(node("Save").performAction(AccessibilityNodeInfo.ACTION_CLICK));
       cloud.await(
           () -> {
             try (NoteStore s = new NoteStore(context)) {

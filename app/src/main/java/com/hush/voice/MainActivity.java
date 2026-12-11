@@ -20,7 +20,7 @@ public final class MainActivity extends Activity {
   private NoteStore store;
   private int page = 0;
   private boolean failedExpanded;
-  private final List<AlertDialog> ownedDialogs = new ArrayList<>();
+  private final List<Dialog> ownedDialogs = new ArrayList<>();
   private final BroadcastReceiver updates =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
@@ -248,8 +248,8 @@ public final class MainActivity extends Activity {
     input.setTextColor(Ui.onSurface(this));
     input.setTextSize(14);
     input.setHintTextColor(Ui.muted(this));
-    input.setHint("Search transcripts");
-    input.setContentDescription("Search local transcripts");
+    input.setHint("Search notes");
+    input.setContentDescription("Search local notes");
     input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
     Ui.pad(input, 12, 12, 12);
     input.setText(search);
@@ -286,7 +286,7 @@ public final class MainActivity extends Activity {
       empty.addView(
           Ui.bold(
               this,
-              search.trim().isEmpty() ? "No transcripts yet" : "No matching notes",
+              search.trim().isEmpty() ? "No notes yet" : "No matching notes",
               17,
               Ui.onSurface(this)));
       Ui.gap(empty, 6);
@@ -303,7 +303,6 @@ public final class MainActivity extends Activity {
       notesContainer.addView(empty);
       return;
     }
-    SimpleDateFormat format = new SimpleDateFormat("h:mm a", Locale.getDefault());
     String previousDay = "";
     SimpleDateFormat dayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
     for (NoteStore.Note n : notes) {
@@ -315,13 +314,7 @@ public final class MainActivity extends Activity {
       }
       LinearLayout tile = card();
       Ui.pad(tile, 18, 16, 16);
-      TextView metadata =
-          Ui.text(
-              this,
-              format.format(new Date(n.created)) + "  /  " + n.seconds + "s",
-              11,
-              Ui.muted(this));
-      tile.addView(metadata);
+      tile.addView(Ui.text(this, metadata(n), 11, Ui.muted(this)));
       Ui.gap(tile, 8);
       TextView t = Ui.text(this, n.text, 17, Ui.onSurface(this));
       t.setMaxLines(3);
@@ -340,16 +333,7 @@ public final class MainActivity extends Activity {
           });
       tile.setOnLongClickListener(
           v -> {
-            new AlertDialog.Builder(this)
-                .setTitle("Note")
-                .setItems(
-                    new String[] {"Edit", "Share", "Delete"},
-                    (d, which) -> {
-                      if (which == 0) note(n);
-                      else if (which == 1) share(n.text);
-                      else deleteNote(n);
-                    })
-                .show();
+            openNote(n);
             return true;
           });
       tile.setAccessibilityDelegate(
@@ -374,9 +358,9 @@ public final class MainActivity extends Activity {
 
             @Override
             public boolean performAccessibilityAction(View host, int action, Bundle args) {
-              if (action == R.id.note_edit) note(n);
+              if (action == R.id.note_edit) openNote(n);
               else if (action == R.id.note_share) share(n.text);
-              else if (action == R.id.note_delete) deleteNote(n);
+              else if (action == R.id.note_delete) deleteNote(n, null);
               else return super.performAccessibilityAction(host, action, args);
               return true;
             }
@@ -405,18 +389,51 @@ public final class MainActivity extends Activity {
         .format(new Date(created));
   }
 
-  private void showOwnedDialog(AlertDialog dialog) {
+  private static String metadata(NoteStore.Note n) {
+    return new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date(n.created))
+        + "  /  "
+        + n.seconds
+        + "s";
+  }
+
+  private void openNote(NoteStore.Note n) {
+    for (Dialog d : ownedDialogs) if (d instanceof NoteSheet && d.isShowing()) return;
+    NoteSheet[] sheet = new NoteSheet[1];
+    sheet[0] =
+        new NoteSheet(
+            this,
+            n,
+            metadata(n),
+            new NoteSheet.Actions() {
+              public void save(String text) {
+                store.update(n.id, text);
+                render();
+              }
+
+              public void share(String text) {
+                MainActivity.this.share(text);
+              }
+
+              public void delete() {
+                deleteNote(n, sheet[0]::dismiss);
+              }
+            });
+    showOwnedDialog(sheet[0]);
+  }
+
+  private void showOwnedDialog(Dialog dialog) {
     ownedDialogs.add(dialog);
     dialog.setOnDismissListener(d -> ownedDialogs.remove(dialog));
     dialog.show();
   }
 
-  private void deleteNote(NoteStore.Note n) {
+  /** {@code deleted} runs after the note is removed and the list re-rendered. */
+  private void deleteNote(NoteStore.Note n, Runnable deleted) {
     showOwnedDialog(
         new AlertDialog.Builder(this)
             .setTitle("Delete this note?")
             .setMessage(
-                "This permanently deletes the local transcript and any saved evaluation audio and"
+                "This permanently deletes the local note and any saved evaluation audio and"
                     + " original transcription.")
             .setNegativeButton("Keep", null)
             .setPositiveButton(
@@ -424,6 +441,7 @@ public final class MainActivity extends Activity {
                 (d, w) -> {
                   store.delete(n.id);
                   render();
+                  if (deleted != null) deleted.run();
                 })
             .create());
   }
@@ -508,7 +526,7 @@ public final class MainActivity extends Activity {
         Ui.text(
             this,
             Prefs.cloud(this)
-                ? "Audio is uploaded to the selected provider after recording. Transcripts stay in"
+                ? "Audio is uploaded to the selected provider after recording. Notes stay in"
                     + " local history."
                 : Prefs.offline(this)
                     ? "Uses Android's on-device speech engine."
@@ -626,7 +644,7 @@ public final class MainActivity extends Activity {
             "Applies to cloud recordings started while enabled. Keeps original audio and"
                 + " transcription with your latest edits, provider and model on this device."
                 + " Android speech recordings are not collected. Turning this off keeps previously"
-                + " saved data. Delete a transcript to delete its saved audio too. Export before"
+                + " saved data. Delete a note to delete its saved audio too. Export before"
                 + " uninstalling.",
             13,
             Ui.muted(this)));
@@ -642,15 +660,15 @@ public final class MainActivity extends Activity {
     storage.addView(
         Ui.text(
             this,
-            "Transcripts are stored in private app storage. Unless evaluation retention is enabled,"
+            "Notes are stored in private app storage. Unless evaluation retention is enabled,"
                 + " cloud audio is deleted after successful transcription. Failed recordings remain"
                 + " available for retry or deletion. API"
                 + " keys are encrypted with Android Keystore.\n\n"
-                + "Export before uninstalling to keep your transcripts.",
+                + "Export before uninstalling to keep your notes.",
             13,
             Ui.muted(this)));
     Ui.gap(storage, 12);
-    storage.addView(Ui.button(this, "Export transcripts", false, this::exportAll));
+    storage.addView(Ui.button(this, "Export notes", false, this::exportAll));
     body.addView(storage);
     Ui.gap(body, 20);
     body.addView(Ui.text(this, "Relay 1.1.0", 12, Ui.muted(this)));
@@ -952,69 +970,11 @@ public final class MainActivity extends Activity {
             .create());
   }
 
-  private void note(NoteStore.Note n) {
-    LinearLayout content = Ui.column(this);
-    Ui.pad(content, 24, 8, 8);
-    EditText edit = new EditText(this);
-    edit.setText(n.text);
-    edit.setTextColor(Ui.onSurface(this));
-    edit.setTextSize(19);
-    edit.setGravity(Gravity.TOP);
-    edit.setMinLines(5);
-    edit.setMaxLines(12);
-    edit.setContentDescription("Edit transcript");
-    content.addView(edit);
-    Ui.gap(content, 12);
-    LinearLayout tools = Ui.row(this);
-    tools.addView(
-        Ui.button(
-            this,
-            "Copy",
-            false,
-            () -> {
-              Prefs.copy(this, edit.getText().toString());
-              if (Build.VERSION.SDK_INT < 33)
-                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
-            }),
-        new LinearLayout.LayoutParams(0, -2, 1));
-    tools.addView(
-        Ui.button(this, "Share", false, () -> share(edit.getText().toString())),
-        new LinearLayout.LayoutParams(0, -2, 1));
-    tools.addView(
-        Ui.button(this, "Export", false, () -> export(edit.getText().toString())),
-        new LinearLayout.LayoutParams(0, -2, 1));
-    content.addView(tools);
-    AlertDialog dialog =
-        new AlertDialog.Builder(this)
-            .setTitle("Transcript")
-            .setView(content)
-            .setNegativeButton("Close", null)
-            .setNeutralButton("Delete", (d, w) -> deleteNote(n))
-            .setPositiveButton("Save changes", null)
-            .create();
-    dialog.setOnShowListener(
-        d ->
-            dialog
-                .getButton(AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(
-                    v -> {
-                      String t = edit.getText().toString().trim();
-                      if (t.isEmpty()) {
-                        edit.setError("A note needs some text");
-                        return;
-                      }
-                      store.update(n.id, t);
-                      dialog.dismiss();
-                      render();
-                    }));
-    dialog.show();
-  }
-
   private void share(String text) {
     startActivity(
         Intent.createChooser(
             new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
-            "Share transcript"));
+            "Share note"));
   }
 
   private void exportAll() {
@@ -1023,7 +983,7 @@ public final class MainActivity extends Activity {
       Toast.makeText(this, "No notes to export yet", Toast.LENGTH_SHORT).show();
       return;
     }
-    StringBuilder out = new StringBuilder("Relay · local transcripts\n\n");
+    StringBuilder out = new StringBuilder("Relay · local notes\n\n");
     for (NoteStore.Note n : notes) {
       out.append(new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(new Date(n.created)))
           .append(" · ")
@@ -1143,7 +1103,7 @@ public final class MainActivity extends Activity {
       unregisterReceiver(updates);
       updatesRegistered = false;
     }
-    for (AlertDialog dialog : new ArrayList<>(ownedDialogs)) dialog.dismiss();
+    for (Dialog dialog : new ArrayList<>(ownedDialogs)) dialog.dismiss();
     ownedDialogs.clear();
     store.close();
     super.onDestroy();

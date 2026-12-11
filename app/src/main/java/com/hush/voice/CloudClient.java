@@ -115,7 +115,7 @@ final class CloudClient {
         throw new IOException("Provider returned an invalid transcript response.");
       }
     } catch (java.net.SocketTimeoutException e) {
-      throw new IOException("Request timed out. Audio is kept; retry from Transcripts.");
+      throw new IOException("Request timed out. Audio is kept; retry from Notes.");
     } finally {
       c.disconnect();
     }
