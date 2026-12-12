@@ -304,6 +304,8 @@ public final class RecordingTests {
           button.getBoundsInScreen(moved);
           return Math.abs(moved.top - (before.top - 100)) < 8;
         });
+    // Compare restoration with the final layout, rather than an in-flight drag frame.
+    moved.set(stableButtonBounds());
     assertNull(RecordingService.current);
     Prefs.get(context).edit().putBoolean("floating_button", false).commit();
     await(() -> node("Start dictation") == null);
