@@ -10,28 +10,6 @@ import android.widget.LinearLayout;
 /** A real foreign-app editor: this Activity runs in the test APK's separate process/package. */
 public final class PasteFixtureActivity extends Activity {
   private EditText first, second;
-  private boolean openKeyboard;
-  private int selectionEnd;
-
-  @Override
-  public void onWindowFocusChanged(boolean focused) {
-    super.onWindowFocusChanged(focused);
-    if (focused) showKeyboardWhenFocused();
-  }
-
-  // Request the IME and apply the fixture selection after the foreign window gains focus.
-  private void showKeyboardWhenFocused() {
-    if (!hasWindowFocus() || !openKeyboard) return;
-    first.post(
-        () -> {
-          if (!hasWindowFocus() || !openKeyboard) return;
-          openKeyboard = false;
-          first.requestFocus();
-          first.setSelection(7, selectionEnd);
-          getSystemService(InputMethodManager.class)
-              .showSoftInput(first, InputMethodManager.SHOW_IMPLICIT);
-        });
-  }
 
   @Override
   public void onCreate(Bundle state) {
@@ -67,9 +45,12 @@ public final class PasteFixtureActivity extends Activity {
     }
     first.setText("selection".equals(scenario) ? "before wrong after" : "before  after");
     first.requestFocus();
-    selectionEnd = "selection".equals(scenario) ? 12 : 7;
-    first.setSelection(7, selectionEnd);
-    openKeyboard = true;
-    showKeyboardWhenFocused();
+    if ("selection".equals(scenario)) first.setSelection(7, 12);
+    else first.setSelection(7);
+    first.postDelayed(
+        () ->
+            getSystemService(InputMethodManager.class)
+                .showSoftInput(first, InputMethodManager.SHOW_IMPLICIT),
+        300);
   }
 }
