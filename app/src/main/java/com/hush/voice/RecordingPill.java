@@ -1,13 +1,10 @@
 package com.hush.voice;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -19,8 +16,8 @@ final class RecordingPill extends LinearLayout {
   private final TextView label;
   private final View dot;
   private final Meter meter;
-  private final TextView cancel;
-  private TextView edit, confirm;
+  private final View cancel;
+  private View edit, confirm;
   private float progress;
   private boolean showProgress;
   private Runnable dismiss, pause;
@@ -31,7 +28,7 @@ final class RecordingPill extends LinearLayout {
     this.stopRecording = stopRecording;
     setGravity(Gravity.CENTER_VERTICAL);
     setOrientation(HORIZONTAL);
-    setPadding(Ui.dp(context, 16), Ui.dp(context, 4), Ui.dp(context, 4), Ui.dp(context, 4));
+    Ui.pad(this, Ui.GAP, 4, 4);
     setBackground(Ui.shape(context, Ui.surface(context), 32));
     setElevation(Ui.dp(context, 8));
     body = Ui.row(context);
@@ -42,7 +39,7 @@ final class RecordingPill extends LinearLayout {
     body.addView(dot, new LayoutParams(Ui.dp(context, 8), Ui.dp(context, 8)));
     meter = new Meter(context);
     LayoutParams waveform = new LayoutParams(Ui.dp(context, 76), Ui.dp(context, 36));
-    waveform.setMargins(Ui.dp(context, 12), 0, Ui.dp(context, 12), 0);
+    waveform.setMargins(Ui.dp(context, Ui.GAP), 0, Ui.dp(context, Ui.GAP), 0);
     body.addView(meter, waveform);
     label = Ui.text(context, "00:00", 16, Ui.onSurface(context));
     label.setMaxWidth(Ui.dp(context, 240));
@@ -50,33 +47,16 @@ final class RecordingPill extends LinearLayout {
     label.setEllipsize(android.text.TextUtils.TruncateAt.END);
     label.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
     body.addView(label, new LayoutParams(-2, -2));
-    stop = new Ui.Icon(context, "stop", Ui.onPrimary(context));
-    stop.setContentDescription("Stop recording");
-    stop.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-    stop.setFocusable(true);
-    stop.setAccessibilityDelegate(
-        new AccessibilityDelegate() {
-          @Override
-          public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
-            super.onInitializeAccessibilityNodeInfo(host, info);
-            info.setClassName(android.widget.Button.class.getName());
-          }
-        });
-    stop.setBackground(
-        new RippleDrawable(
-            ColorStateList.valueOf((Ui.onPrimary(context) & 0x00ffffff) | 0x33000000),
-            Ui.pill(context, Ui.primary(context)),
-            null));
-    stop.setOnClickListener(v -> stopRecording.run());
-    LayoutParams stopParams = new LayoutParams(Ui.dp(context, 48), Ui.dp(context, 48));
-    stopParams.setMargins(Ui.dp(context, 12), 0, Ui.dp(context, 8), 0);
-    addView(stop, stopParams);
-    cancel = Ui.button(context, "✕", false, discard);
-    cancel.setContentDescription("Discard recording");
-    cancel.setMinWidth(Ui.dp(context, 48));
-    cancel.setMinHeight(Ui.dp(context, 48));
-    cancel.setPadding(0, 0, 0, 0);
-    addView(cancel, new LayoutParams(Ui.dp(context, 48), Ui.dp(context, 48)));
+    stop = Ui.iconButton(context, "stop", "Stop recording", true, stopRecording);
+    addAction(stop, Ui.SECTION_GAP);
+    cancel = Ui.iconButton(context, "close", "Discard recording", false, discard);
+    addAction(cancel, Ui.GAP);
+  }
+
+  private void addAction(View button, int gap) {
+    LayoutParams params = (LayoutParams) button.getLayoutParams();
+    params.setMarginStart(Ui.dp(getContext(), gap));
+    addView(button, params);
   }
 
   void ready(String text, Runnable paste, Runnable editAction, Runnable save, Runnable pause) {
@@ -85,16 +65,10 @@ final class RecordingPill extends LinearLayout {
     label.setMaxWidth(Ui.dp(getContext(), 160));
     label.setOnClickListener(v -> editAction.run());
     label.setContentDescription("Edit transcript: " + text);
-    edit = Ui.button(getContext(), "✎", false, editAction);
-    edit.setContentDescription("Edit transcript");
-    edit.setPadding(0, 0, 0, 0);
-    edit.setMinHeight(Ui.dp(getContext(), 48));
-    confirm = Ui.button(getContext(), "✓", false, paste);
-    confirm.setContentDescription("Paste transcript");
-    confirm.setPadding(0, 0, 0, 0);
-    confirm.setMinHeight(Ui.dp(getContext(), 48));
-    addView(edit, new LayoutParams(Ui.dp(getContext(), 48), Ui.dp(getContext(), 48)));
-    addView(confirm, new LayoutParams(Ui.dp(getContext(), 48), Ui.dp(getContext(), 48)));
+    edit = Ui.iconButton(getContext(), "edit", "Edit transcript", false, editAction);
+    confirm = Ui.iconButton(getContext(), "check", "Paste transcript", false, paste);
+    addAction(edit, Ui.GAP);
+    addAction(confirm, Ui.GAP);
     showProgress = true;
     // Draw the fill along the bottom edge without taking space from the transcript.
     setWillNotDraw(false);
@@ -151,6 +125,13 @@ final class RecordingPill extends LinearLayout {
     dot.setVisibility(active ? VISIBLE : GONE);
     meter.setVisibility(active ? VISIBLE : GONE);
     stop.setVisibility(active ? VISIBLE : GONE);
+    // Without Stop, ✕ is the first action and needs the label-to-buttons gap.
+    LayoutParams cancelParams = (LayoutParams) cancel.getLayoutParams();
+    int gap = Ui.dp(getContext(), active ? Ui.GAP : Ui.SECTION_GAP);
+    if (cancelParams.getMarginStart() != gap) {
+      cancelParams.setMarginStart(gap);
+      cancel.requestLayout();
+    }
     body.setOnClickListener(active ? v -> stopRecording.run() : null);
     body.setClickable(active);
     body.setFocusable(active);

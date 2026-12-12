@@ -87,7 +87,7 @@ public final class RecordingService extends Service {
         new NotificationChannel("capture", "Recording", NotificationManager.IMPORTANCE_LOW));
     Notification notification =
         new Notification.Builder(this, "capture")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_recording)
             .setContentTitle("Relay recording")
             .addAction(
                 new Notification.Action.Builder(
