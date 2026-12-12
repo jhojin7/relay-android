@@ -21,19 +21,14 @@ Runtime coverage includes:
 The new Stop and body tests failed on the original app because those controls
 were absent; the discard regression test passed before the implementation.
 
-`./gradlew assembleDebug assembleDebugAndroidTest lintDebug` passed.
-The final full runtime attempt passed **117 tests and failed 1**. All four new
-recording-control tests passed. The remaining failure was
-`testReadyTouchPauseSwipeAndStopSaveWithoutCopy`, timing out while waiting for
-the foreign fixture's keyboard before recording began. This PR remains a draft
-because the full suite has not produced a clean run. The remaining test also
-failed in an isolated rerun.
+`./gradlew assembleDebug assembleDebugAndroidTest lintDebug` passed after merging
+main. The full runtime suite passed **119 of 119** on a disposable API 35 emulator
+with animations disabled. No personal phone or live provider was used.
 
-Earlier full runs exposed intermittent existing editor/floating-button test failures.
-The paste fixture now requests its keyboard and selection after window focus,
-and the drag test measures the settled position before testing restoration.
-The final suite uses software rendering and disabled animations on the disposable
-emulator after a host-rendered attempt aborted with graphics-buffer errors.
+An earlier attempt changed the paste fixture to request its keyboard after window
+focus. It did not fix the screen-off tests and made the Ready swipe test fail, so
+the fixture is unchanged from main. `testEditorBackSwipeScreenOffAndStopSaveWithoutPaste`
+is intermittently flaky on main as well; it passed in the final run.
 
 Screenshots are reduced to 450 × 1000 pixels and show the Recording state in
 system light and dark themes. The waveform contains injected synthetic input
