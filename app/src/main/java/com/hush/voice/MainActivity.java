@@ -487,7 +487,8 @@ public final class MainActivity extends Activity {
     setup.addView(
         Ui.text(
             this,
-            "Power-button long-press starts recording; a pause or Done stops it.",
+            "Power-button long-press starts recording. Tap Stop or the pill body to stop; a pause"
+                + " also stops recording.",
             14,
             Ui.muted(this)));
     body.addView(setup);

@@ -304,6 +304,8 @@ public final class RecordingTests {
           button.getBoundsInScreen(moved);
           return Math.abs(moved.top - (before.top - 100)) < 8;
         });
+    // Compare restoration with the final layout, rather than an in-flight drag frame.
+    moved.set(stableButtonBounds());
     assertNull(RecordingService.current);
     Prefs.get(context).edit().putBoolean("floating_button", false).commit();
     await(() -> node("Start dictation") == null);
@@ -1168,6 +1170,139 @@ public final class RecordingTests {
         }
       }
     }
+  }
+
+  private android.view.accessibility.AccessibilityNodeInfo recordingStopTarget(boolean button) {
+    for (android.view.accessibility.AccessibilityWindowInfo window :
+        i.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).getWindows()) {
+      android.view.accessibility.AccessibilityNodeInfo root = window.getRoot();
+      if (root == null) continue;
+      for (android.view.accessibility.AccessibilityNodeInfo candidate :
+          root.findAccessibilityNodeInfosByText("Stop recording")) {
+        if ("Stop recording".contentEquals(candidate.getContentDescription())
+            && ("android.widget.Button".contentEquals(candidate.getClassName()) == button))
+          return candidate;
+      }
+    }
+    return null;
+  }
+
+  private android.graphics.Rect recordingStopBounds(boolean button) throws Exception {
+    await(() -> recordingStopTarget(button) != null);
+    android.view.accessibility.AccessibilityNodeInfo target = recordingStopTarget(button);
+    assertTrue(target.isClickable());
+    assertTrue(
+        target
+            .getActionList()
+            .contains(
+                android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK));
+    android.graphics.Rect bounds = new android.graphics.Rect();
+    // Overlay positioning can still follow an IME/window update after the node first appears.
+    long stableSince = SystemClock.uptimeMillis();
+    long deadline = stableSince + 15000;
+    while (SystemClock.uptimeMillis() - stableSince < 400) {
+      android.graphics.Rect current = new android.graphics.Rect();
+      target = recordingStopTarget(button);
+      assertNotNull(target);
+      target.getBoundsInScreen(current);
+      assertFalse(current.isEmpty());
+      if (!current.equals(bounds)) {
+        bounds.set(current);
+        stableSince = SystemClock.uptimeMillis();
+      }
+      assertTrue(SystemClock.uptimeMillis() < deadline);
+      Thread.sleep(50);
+    }
+    return bounds;
+  }
+
+  private void stoppedCaptureReachesReady(RecordingOverlay overlay) throws Exception {
+    await(() -> speech.stops == 1);
+    i.runOnMainSync(
+        () -> {
+          assertTrue(overlay == RecordingService.current);
+          assertNotNull(find(overlay.pill, "Transcribing…"));
+        });
+    await(() -> recordingStopTarget(true) == null && recordingStopTarget(false) == null);
+    i.runOnMainSync(() -> speech.result("Synthetic manually stopped words"));
+    await(() -> node("Paste transcript") != null);
+    assertTrue(overlay == RecordingService.current);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").isEmpty());
+    }
+    i.runOnMainSync(
+        () -> {
+          assertNotNull(find(overlay.pill, "Synthetic manually stopped words"));
+          overlay.saveWithoutPaste();
+        });
+    await(() -> RecordingService.current == null);
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").size() == 1);
+      assertEquals("Synthetic manually stopped words", store.list("").get(0).text);
+    }
+  }
+
+  public void testRecordingStopButtonReachesReady() throws Exception {
+    Prefs.get(context).edit().putInt("countdown_ms", 0).commit();
+    invoke();
+    RecordingOverlay overlay = RecordingService.current;
+    android.graphics.Rect stop = recordingStopBounds(true);
+    android.graphics.Rect discard = new android.graphics.Rect();
+    node("Discard recording").getBoundsInScreen(discard);
+    assertFalse(android.graphics.Rect.intersects(stop, discard));
+    assertTrue(stop.width() >= Ui.dp(context, 48));
+    assertTrue(stop.height() >= Ui.dp(context, 48));
+    i.runOnMainSync(
+        () -> {
+          speech.partial("Synthetic manually stopped words");
+          for (int n = 0; n < 15; n++) speech.listener.onRmsChanged(2 + n % 6);
+        });
+    screenshot("pill-recording-stop-" + (Ui.isDark(context) ? "dark" : "light"));
+    shell("input tap " + stop.centerX() + " " + stop.centerY());
+    stoppedCaptureReachesReady(overlay);
+  }
+
+  public void testRecordingPillBodyTapReachesReady() throws Exception {
+    Prefs.get(context).edit().putInt("countdown_ms", 0).commit();
+    // Exercise the dot, waveform and timer portions of the body with real touch events.
+    for (float fraction : new float[] {.03f, .4f, .9f}) {
+      speech = new HushTests.Fake();
+      invoke();
+      RecordingOverlay overlay = RecordingService.current;
+      android.graphics.Rect body = recordingStopBounds(false);
+      int x = body.left + Math.round(body.width() * fraction);
+      shell("input tap " + x + " " + body.centerY());
+      stoppedCaptureReachesReady(overlay);
+      try (NoteStore store = new NoteStore(context)) {
+        store.getWritableDatabase().delete("notes", null, null);
+      }
+    }
+  }
+
+  public void testRecordingPillBodyAccessibilityClickReachesReady() throws Exception {
+    Prefs.get(context).edit().putInt("countdown_ms", 0).commit();
+    invoke();
+    RecordingOverlay overlay = RecordingService.current;
+    recordingStopBounds(false);
+    assertTrue(
+        recordingStopTarget(false)
+            .performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+    stoppedCaptureReachesReady(overlay);
+  }
+
+  public void testRecordingDiscardButtonSavesNothing() throws Exception {
+    invoke();
+    i.runOnMainSync(() -> speech.partial("Synthetic discarded words"));
+    tapNode("Discard recording");
+    await(() -> RecordingService.current == null);
+    i.runOnMainSync(() -> speech.result("Late synthetic discarded words"));
+    try (NoteStore store = new NoteStore(context)) {
+      assertTrue(store.list("").isEmpty());
+      assertTrue(store.pending().isEmpty());
+      assertFalse(store.recoverDraft());
+    }
+    File[] audio = CloudJobs.directory(context).listFiles();
+    assertTrue(audio == null || audio.length == 0);
   }
 
   public void testNotificationStopSavesCapture() throws Exception {

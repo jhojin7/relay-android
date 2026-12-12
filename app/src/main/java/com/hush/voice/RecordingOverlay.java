@@ -73,7 +73,7 @@ final class RecordingOverlay implements DictationEngine.Listener {
     this.target = target;
     this.finished = finished;
     windows = accessibility.overlayWindowManager();
-    pill = new RecordingPill(context, this::discard);
+    pill = new RecordingPill(context, this::stop, this::discard);
     params =
         new WindowManager.LayoutParams(
             -2,

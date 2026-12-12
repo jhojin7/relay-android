@@ -213,6 +213,10 @@ final class Ui {
           canvas.drawLine(14, 7, 19, 12, p);
           canvas.drawLine(14, 17, 19, 12, p);
         }
+        case "stop" -> {
+          p.setStyle(Paint.Style.FILL);
+          canvas.drawRoundRect(5, 5, 19, 19, 2, 2, p);
+        }
         case "close" -> {
           canvas.drawLine(6, 6, 18, 18, p);
           canvas.drawLine(18, 6, 6, 18, p);
