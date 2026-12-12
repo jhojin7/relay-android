@@ -42,7 +42,7 @@ final class NoteSheet extends Dialog {
     this.note = note;
     requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout content = Ui.column(context);
-    Ui.pad(content, 20, 20, 16);
+    Ui.pad(content, Ui.SCREEN_PADDING, Ui.CARD_PADDING, Ui.SCREEN_PADDING);
     GradientDrawable background = new GradientDrawable();
     background.setColor(Ui.surface(context));
     float radius = Ui.dp(context, 24);
@@ -50,7 +50,7 @@ final class NoteSheet extends Dialog {
     content.setBackground(background);
 
     content.addView(Ui.text(context, metadata, 11, Ui.muted(context)));
-    Ui.gap(content, 8);
+    Ui.gap(content, Ui.GAP);
     input = new EditText(context);
     input.setInputType(
         InputType.TYPE_CLASS_TEXT
@@ -66,7 +66,7 @@ final class NoteSheet extends Dialog {
     input.setVerticalScrollBarEnabled(true);
     input.setText(note.text);
     content.addView(input, new LinearLayout.LayoutParams(-1, -2));
-    Ui.gap(content, 12);
+    Ui.gap(content, Ui.SECTION_GAP);
 
     LinearLayout row = Ui.row(context);
     row.addView(
@@ -132,7 +132,7 @@ final class NoteSheet extends Dialog {
 
   private static LinearLayout.LayoutParams spaced(Context context) {
     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
-    params.setMarginEnd(Ui.dp(context, 6));
+    params.setMarginEnd(Ui.dp(context, Ui.GAP));
     return params;
   }
 

@@ -10,6 +10,12 @@ import android.view.animation.PathInterpolator;
 import android.widget.*;
 
 final class Ui {
+  // Spacing values are in dp. Keep related controls closer than separate sections.
+  static final int GAP = 8;
+  static final int SECTION_GAP = 16;
+  static final int SCREEN_PADDING = 24;
+  static final int CARD_PADDING = 20;
+
   // Resolve against the caller's current configuration; never cache a process-wide palette.
   static boolean isDark(Context c) {
     return (c.getResources().getConfiguration().uiMode

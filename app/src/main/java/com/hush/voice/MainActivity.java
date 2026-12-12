@@ -164,7 +164,7 @@ public final class MainActivity extends Activity {
     setContentView(root);
     root.requestApplyInsets();
     LinearLayout header = Ui.row(this);
-    Ui.pad(header, 24, 18, 10);
+    Ui.pad(header, Ui.SCREEN_PADDING, Ui.SECTION_GAP, Ui.GAP);
     Ui.Icon logo = new Ui.Icon(this, "logo", Ui.primary(this));
     header.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30)));
     TextView brand = Ui.bold(this, " Relay", 25, Ui.onSurface(this));
@@ -180,13 +180,13 @@ public final class MainActivity extends Activity {
     scroller.setFillViewport(true);
     scroller.setClipToPadding(false);
     body = Ui.column(this);
-    Ui.pad(body, 24, 16, 24);
+    Ui.pad(body, Ui.SCREEN_PADDING, Ui.SECTION_GAP, Ui.SCREEN_PADDING);
     scroller.addView(body);
     root.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
     if (page == 0) home();
     else settings();
     LinearLayout nav = Ui.row(this);
-    Ui.pad(nav, 16, 8, 10);
+    Ui.pad(nav, Ui.SCREEN_PADDING, Ui.GAP, Ui.GAP);
     String[] labels = {"Notes", "Settings"};
     String[] icons = {"notes", "settings"};
     for (int i = 0; i < 2; i++) {
@@ -221,25 +221,22 @@ public final class MainActivity extends Activity {
 
   private LinearLayout card() {
     LinearLayout c = Ui.column(this);
-    Ui.pad(c, 20, 20, 20);
+    Ui.pad(c, Ui.CARD_PADDING, Ui.CARD_PADDING, Ui.CARD_PADDING);
     c.setBackground(Ui.shape(this, Ui.surface(this), 24));
     return c;
   }
 
-  private void title(String title, String subtitle) {
+  private void title(String title) {
     body.addView(Ui.bold(this, title, 34, Ui.onSurface(this)));
-    Ui.gap(body, 8);
-    body.addView(Ui.text(this, subtitle, 15, Ui.muted(this)));
-    Ui.gap(body, 26);
+    Ui.gap(body, Ui.SECTION_GAP);
   }
 
   private void home() {
-    body.addView(Ui.bold(this, "Notes", 34, Ui.onSurface(this)));
-    Ui.gap(body, 16);
+    title("Notes");
     pendingRecordings();
     LinearLayout searchRow = Ui.row(this);
     searchRow.setBackground(Ui.shape(this, Ui.surface(this), 16));
-    Ui.pad(searchRow, 14, 0, 0);
+    Ui.pad(searchRow, Ui.CARD_PADDING, 0, 0);
     searchRow.addView(
         new Ui.Icon(this, "search", Ui.muted(this)),
         new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
@@ -255,7 +252,7 @@ public final class MainActivity extends Activity {
     input.setText(search);
     searchRow.addView(input, new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1));
     body.addView(searchRow);
-    Ui.gap(body, 14);
+    Ui.gap(body, Ui.GAP);
     notesContainer = Ui.column(this);
     body.addView(notesContainer);
     renderNotes();
@@ -278,18 +275,18 @@ public final class MainActivity extends Activity {
     if (notes.isEmpty()) {
       LinearLayout empty = Ui.column(this);
       empty.setGravity(Gravity.CENTER);
-      Ui.pad(empty, 18, 28, 28);
+      Ui.pad(empty, Ui.CARD_PADDING, Ui.SCREEN_PADDING, Ui.SCREEN_PADDING);
       empty.addView(
           new Ui.Icon(this, "notes", Ui.muted(this)),
           new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)));
-      Ui.gap(empty, 10);
+      Ui.gap(empty, Ui.GAP);
       empty.addView(
           Ui.bold(
               this,
               search.trim().isEmpty() ? "No notes yet" : "No matching notes",
               17,
               Ui.onSurface(this)));
-      Ui.gap(empty, 6);
+      Ui.gap(empty, Ui.GAP);
       TextView info =
           Ui.text(
               this,
@@ -307,20 +304,21 @@ public final class MainActivity extends Activity {
     SimpleDateFormat dayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
     for (NoteStore.Note n : notes) {
       String day = dayKey.format(new Date(n.created));
+      if (!previousDay.isEmpty())
+        Ui.gap(notesContainer, day.equals(previousDay) ? Ui.GAP : Ui.SECTION_GAP);
       if (!day.equals(previousDay)) {
         notesContainer.addView(Ui.bold(this, dayLabel(n.created), 16, Ui.onSurface(this)));
-        Ui.gap(notesContainer, 10);
+        Ui.gap(notesContainer, Ui.GAP);
         previousDay = day;
       }
       LinearLayout tile = card();
-      Ui.pad(tile, 18, 16, 16);
       tile.addView(Ui.text(this, metadata(n), 11, Ui.muted(this)));
-      Ui.gap(tile, 8);
+      Ui.gap(tile, Ui.GAP);
       TextView t = Ui.text(this, n.text, 17, Ui.onSurface(this));
       t.setMaxLines(3);
       t.setEllipsize(TextUtils.TruncateAt.END);
       tile.addView(t);
-      Ui.gap(tile, 10);
+      Ui.gap(tile, Ui.GAP);
       int count = n.text.trim().split("\\s+").length;
       tile.addView(
           Ui.text(
@@ -368,7 +366,6 @@ public final class MainActivity extends Activity {
       tile.setFocusable(true);
       tile.setContentDescription("Copy note: " + n.text);
       notesContainer.addView(tile);
-      Ui.gap(notesContainer, 10);
     }
   }
 
@@ -452,9 +449,11 @@ public final class MainActivity extends Activity {
   }
 
   private void setup() {
-    body.addView(Ui.bold(this, "Setup", 21, Ui.onSurface(this)));
-    Ui.gap(body, 16);
+    LinearLayout setup = card();
+    setup.addView(Ui.bold(this, "Setup", 21, Ui.onSurface(this)));
+    Ui.gap(setup, Ui.SECTION_GAP);
     step(
+        setup,
         "01",
         "Microphone",
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -466,7 +465,9 @@ public final class MainActivity extends Activity {
                 new Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.parse("package:" + getPackageName()))));
+    Ui.gap(setup, Ui.SECTION_GAP);
     step(
+        setup,
         "02",
         "Default assistant",
         isAssistant()
@@ -474,34 +475,45 @@ public final class MainActivity extends Activity {
             : "In Default apps, choose Digital assistant app → Relay.",
         "Open Android assistant settings",
         this::chooseAssistant);
+    Ui.gap(setup, Ui.SECTION_GAP);
     step(
+        setup,
         "03",
         "Side button",
         "Advanced features → Side button → Long press → Digital assistant.",
         "Open Android Settings",
         () -> openSettings(new Intent(Settings.ACTION_SETTINGS)));
-    body.addView(
+    Ui.gap(setup, Ui.SECTION_GAP);
+    setup.addView(
         Ui.text(
             this,
             "Power-button long-press starts recording. Tap Stop or the pill body to stop; a pause"
                 + " also stops recording.",
             14,
             Ui.muted(this)));
+    body.addView(setup);
   }
 
-  private void step(String num, String title, String detail, String button, Runnable action) {
-    LinearLayout c = Ui.column(this);
-    LinearLayout r = Ui.row(this);
+  private void step(
+      LinearLayout parent,
+      String num,
+      String title,
+      String detail,
+      String button,
+      Runnable action) {
+    LinearLayout row = Ui.row(this);
+    row.setGravity(Gravity.TOP);
     TextView number = Ui.bold(this, num, 14, Ui.primary(this));
-    r.addView(number, new LinearLayout.LayoutParams(Ui.dp(this, 40), -2));
-    Ui.weighted(r, Ui.bold(this, title, 19, Ui.onSurface(this)));
-    c.addView(r);
-    Ui.gap(c, 8);
-    c.addView(Ui.text(this, detail, 14, Ui.muted(this)));
-    Ui.gap(c, 12);
-    c.addView(Ui.button(this, button, false, action));
-    body.addView(c);
-    Ui.gap(body, 24);
+    Ui.pad(number, 0, 4, 0);
+    row.addView(number, new LinearLayout.LayoutParams(Ui.dp(this, 40), -2));
+    LinearLayout content = Ui.column(this);
+    content.addView(Ui.bold(this, title, 19, Ui.onSurface(this)));
+    Ui.gap(content, Ui.GAP);
+    content.addView(Ui.text(this, detail, 14, Ui.muted(this)));
+    Ui.gap(content, Ui.GAP);
+    content.addView(Ui.button(this, button, false, action));
+    Ui.weighted(row, content);
+    parent.addView(row);
   }
 
   private void chooseAssistant() {
@@ -517,12 +529,12 @@ public final class MainActivity extends Activity {
   }
 
   private void settings() {
-    title("Settings", "");
+    title("Settings");
     LinearLayout dict = card();
     dict.addView(Ui.bold(this, "Transcription", 19, Ui.onSurface(this)));
-    Ui.gap(dict, 12);
+    Ui.gap(dict, Ui.GAP);
     dict.addView(Ui.text(this, Prefs.description(this), 15, Ui.onSurface(this)));
-    Ui.gap(dict, 8);
+    Ui.gap(dict, Ui.GAP);
     dict.addView(
         Ui.text(
             this,
@@ -534,27 +546,28 @@ public final class MainActivity extends Activity {
                     : "Uses the Android speech service; it may process audio online.",
             13,
             Ui.muted(this)));
-    Ui.gap(dict, 12);
+    Ui.gap(dict, Ui.GAP);
     dict.addView(Ui.button(this, "Change provider", false, this::chooseProvider));
     if (Prefs.cloud(this)) {
-      Ui.gap(dict, 10);
+      Ui.gap(dict, Ui.GAP);
       dict.addView(
           Ui.button(
               this,
               "API key and model",
               false,
               () -> CloudConfigDialog.show(this, Prefs.provider(this), this::render)));
-      Ui.gap(dict, 10);
+      Ui.gap(dict, Ui.GAP);
       dict.addView(Ui.button(this, "Check connection", false, this::checkConnection));
     }
-    Ui.gap(dict, 20);
+    Ui.gap(dict, Ui.SECTION_GAP);
     dict.addView(Ui.bold(this, "Language", 16, Ui.onSurface(this)));
-    Ui.gap(dict, 6);
+    Ui.gap(dict, Ui.GAP);
     dict.addView(Ui.text(this, settingsLanguageLabel(Prefs.language(this)), 14, Ui.muted(this)));
-    Ui.gap(dict, 10);
+    Ui.gap(dict, Ui.GAP);
     dict.addView(Ui.button(this, "Change language", false, this::language));
-    Ui.gap(dict, 20);
+    Ui.gap(dict, Ui.SECTION_GAP);
     dict.addView(Ui.bold(this, "Paste countdown", 16, Ui.onSurface(this)));
+    Ui.gap(dict, Ui.GAP);
     int delay = Prefs.countdownMillis(this);
     String countdown =
         delay == 0 ? "Off" : (delay % 1000 == 0 ? Integer.toString(delay / 1000) : "1.5") + " s";
@@ -582,12 +595,13 @@ public final class MainActivity extends Activity {
                   .show();
             }));
     if (Prefs.offline(this)) {
-      Ui.gap(dict, 12);
+      Ui.gap(dict, Ui.GAP);
       dict.addView(Ui.button(this, "Download language model", false, this::downloadModel));
     }
     if (Build.VERSION.SDK_INT >= 33
         && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED) {
+      Ui.gap(dict, Ui.GAP);
       dict.addView(
           Ui.button(
               this,
@@ -596,9 +610,9 @@ public final class MainActivity extends Activity {
               () -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 12)));
     }
     body.addView(dict);
-    Ui.gap(body, 20);
+    Ui.gap(body, Ui.SECTION_GAP);
     setup();
-    Ui.gap(body, 20);
+    Ui.gap(body, Ui.SECTION_GAP);
     LinearLayout floating = card();
     Switch floatingToggle = new Switch(this);
     floatingToggle.setText("Floating dictation button");
@@ -609,17 +623,21 @@ public final class MainActivity extends Activity {
     floatingToggle.setOnCheckedChangeListener(
         (button, enabled) -> Prefs.get(this).edit().putBoolean("floating_button", enabled).apply());
     floating.addView(floatingToggle);
+    Ui.gap(floating, Ui.GAP);
     floating.addView(
         Ui.text(this, "Show above the keyboard in other apps. Drag to move.", 13, Ui.muted(this)));
     body.addView(floating);
-    Ui.gap(body, 20);
+    Ui.gap(body, Ui.SECTION_GAP);
     LinearLayout accessibility = card();
     accessibility.addView(Ui.bold(this, "Accessibility", 17, Ui.onSurface(this)));
+    Ui.gap(accessibility, Ui.GAP);
     accessibilityStatus = Ui.text(this, "", 14, Ui.muted(this));
     accessibility.addView(accessibilityStatus);
     updateAccessibilityStatus();
+    Ui.gap(accessibility, Ui.GAP);
     accessibility.addView(
         Ui.text(this, getString(R.string.accessibility_disclosure), 14, Ui.muted(this)));
+    Ui.gap(accessibility, Ui.GAP);
     accessibility.addView(
         Ui.button(
             this,
@@ -627,9 +645,10 @@ public final class MainActivity extends Activity {
             false,
             () -> openSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
     body.addView(accessibility);
-    Ui.gap(body, 20);
+    Ui.gap(body, Ui.SECTION_GAP);
     LinearLayout evaluation = card();
     evaluation.addView(Ui.bold(this, "Evaluation data", 17, Ui.onSurface(this)));
+    Ui.gap(evaluation, Ui.GAP);
     Switch keep = new Switch(this);
     keep.setText("Keep recordings for evaluation");
     keep.setTextSize(15);
@@ -639,6 +658,7 @@ public final class MainActivity extends Activity {
     keep.setOnCheckedChangeListener(
         (b, v) -> Prefs.get(this).edit().putBoolean("keep_recordings", v).apply());
     evaluation.addView(keep);
+    Ui.gap(evaluation, Ui.GAP);
     evaluation.addView(
         Ui.text(
             this,
@@ -649,15 +669,16 @@ public final class MainActivity extends Activity {
                 + " uninstalling.",
             13,
             Ui.muted(this)));
-    Ui.gap(evaluation, 10);
+    Ui.gap(evaluation, Ui.GAP);
     evaluation.addView(
         Ui.text(this, "Saved recordings: " + store.evaluationCount(), 14, Ui.muted(this)));
+    Ui.gap(evaluation, Ui.GAP);
     evaluation.addView(Ui.button(this, "Export evaluation ZIP", false, this::exportEvaluation));
     body.addView(evaluation);
-    Ui.gap(body, 20);
+    Ui.gap(body, Ui.SECTION_GAP);
     LinearLayout storage = card();
     storage.addView(Ui.bold(this, "Storage", 17, Ui.onSurface(this)));
-    Ui.gap(storage, 8);
+    Ui.gap(storage, Ui.GAP);
     storage.addView(
         Ui.text(
             this,
@@ -668,10 +689,10 @@ public final class MainActivity extends Activity {
                 + "Export before uninstalling to keep your notes.",
             13,
             Ui.muted(this)));
-    Ui.gap(storage, 12);
+    Ui.gap(storage, Ui.GAP);
     storage.addView(Ui.button(this, "Export notes", false, this::exportAll));
     body.addView(storage);
-    Ui.gap(body, 20);
+    Ui.gap(body, Ui.SECTION_GAP);
     body.addView(Ui.text(this, "Relay 1.1.0", 12, Ui.muted(this)));
   }
 
@@ -752,10 +773,11 @@ public final class MainActivity extends Activity {
           updateFailedSummary(summary, summaryLabel);
         });
     body.addView(summary);
-    Ui.gap(body, 10);
+    Ui.gap(details, Ui.GAP);
     details.setVisibility(failedExpanded ? View.VISIBLE : View.GONE);
     body.addView(details);
     for (NoteStore.Pending p : pending) {
+      if (details.getChildCount() > 1) Ui.gap(details, Ui.GAP);
       LinearLayout item = card();
       item.addView(
           Ui.text(
@@ -766,9 +788,9 @@ public final class MainActivity extends Activity {
                   + "s",
               14,
               Ui.onSurface(this)));
-      Ui.gap(item, 4);
+      Ui.gap(item, Ui.GAP);
       item.addView(Ui.text(this, p.model, 12, Ui.muted(this)));
-      Ui.gap(item, 10);
+      Ui.gap(item, Ui.GAP);
       LinearLayout actions = Ui.row(this);
       TextView retry = Ui.button(this, "Retry with current model", false, () -> retry(p));
       retry.setEnabled(!CloudJobs.busy(p.id) && !p.state.equals("recording"));
@@ -797,12 +819,13 @@ public final class MainActivity extends Activity {
                         .create());
               });
       delete.setEnabled(!CloudJobs.busy(p.id) && !p.state.equals("recording"));
-      actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
+      LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(0, -2, 1);
+      deleteParams.setMarginStart(Ui.dp(this, Ui.GAP));
+      actions.addView(delete, deleteParams);
       item.addView(actions);
       details.addView(item);
-      Ui.gap(details, 10);
     }
-    Ui.gap(body, 16);
+    Ui.gap(body, Ui.SECTION_GAP);
   }
 
   private void retry(NoteStore.Pending old) {
