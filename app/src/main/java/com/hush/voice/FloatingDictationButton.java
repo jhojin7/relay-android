@@ -53,7 +53,8 @@ final class FloatingDictationButton {
             Ui.pill(service, Ui.surfaceVariant(service)),
             null));
     button.addView(
-        new Ui.Icon(service, "mic", Ui.onSurface(service)), new FrameLayout.LayoutParams(-1, -1));
+        new Ui.Icon(service, "mic", Ui.onSurface(service)),
+        new FrameLayout.LayoutParams(Ui.dp(service, 24), Ui.dp(service, 24), Gravity.CENTER));
     button.setOnClickListener(
         v -> {
           // Re-check live focus, including passwords/own windows, at the user's invocation.

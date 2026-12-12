@@ -49,8 +49,10 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
     LinearLayout top = Ui.row(c);
     Ui.Icon mark = new Ui.Icon(c, "logo", Ui.primary(getContext()));
     top.addView(mark, new LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28)));
-    TextView brand = Ui.bold(c, "  Relay", 19, Ui.onSurface(getContext()));
-    Ui.weighted(top, brand);
+    TextView brand = Ui.bold(c, "Relay", 19, Ui.onSurface(getContext()));
+    LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1);
+    brandParams.setMarginStart(Ui.dp(c, Ui.GAP));
+    top.addView(brand, brandParams);
     TextView x =
         Ui.button(
             c,

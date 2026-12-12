@@ -166,6 +166,16 @@ public final class RecordingTests {
     bitmap.recycle();
   }
 
+  private android.view.View action(android.view.View root, String description) {
+    if (android.text.TextUtils.equals(description, root.getContentDescription())) return root;
+    if (root instanceof android.view.ViewGroup group)
+      for (int n = 0; n < group.getChildCount(); n++) {
+        android.view.View found = action(group.getChildAt(n), description);
+        if (found != null) return found;
+      }
+    return null;
+  }
+
   private android.view.accessibility.AccessibilityNodeInfo node(String label) {
     for (android.view.accessibility.AccessibilityWindowInfo window :
         i.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).getWindows()) {
@@ -469,7 +479,7 @@ public final class RecordingTests {
     i.runOnMainSync(
         () -> {
           speech.result("wrong word");
-          find(overlay.pill, "✎").performClick();
+          action(overlay.pill, "Edit transcript").performClick();
         });
     editText("edited word");
     assertTrue(shellOutput("dumpsys input_method").contains("mInputShown=true"));
@@ -528,7 +538,7 @@ public final class RecordingTests {
       i.runOnMainSync(() -> overlay.editor.input.setText(blank));
       i.runOnMainSync(
           () -> {
-            android.view.View accept = find(overlay.editor, "✓");
+            android.view.View accept = action(overlay.editor, "Paste transcript");
             assertFalse(accept.isEnabled());
             assertFalse(accept.createAccessibilityNodeInfo().isEnabled());
             overlay.confirm();
@@ -647,7 +657,7 @@ public final class RecordingTests {
     stableButtonBounds();
     RecordingOverlay overlay = startEditing("wrong");
     editText("correct");
-    i.runOnMainSync(() -> find(overlay.editor, "✓").performClick());
+    i.runOnMainSync(() -> action(overlay.editor, "Paste transcript").performClick());
     await(() -> RecordingService.current == null);
     assertTrue(foreignText("before correct after"));
   }
@@ -767,7 +777,7 @@ public final class RecordingTests {
             overlay.beginEditing();
           });
       editText("discarded correction");
-      i.runOnMainSync(() -> find(overlay.editor, "✕").performClick());
+      i.runOnMainSync(() -> action(overlay.editor, "Discard recording").performClick());
       await(() -> RecordingService.current == null);
       assertFalse(audio.exists());
       assertTrue(store.list("").isEmpty());
@@ -1135,7 +1145,7 @@ public final class RecordingTests {
               () ->
                   !CloudJobs.any()
                       && RecordingService.current != null
-                      && find(RecordingService.current.pill, "✓") != null);
+                      && action(RecordingService.current.pill, "Paste transcript") != null);
           i.runOnMainSync(() -> RecordingService.current.confirm());
         }
         if (scenario == 5) {
@@ -1143,7 +1153,7 @@ public final class RecordingTests {
               () ->
                   !CloudJobs.any()
                       && RecordingService.current != null
-                      && find(RecordingService.current.pill, "✓") != null);
+                      && action(RecordingService.current.pill, "Paste transcript") != null);
           assertTrue(CloudJobs.directory(context).listFiles().length > 0);
           i.runOnMainSync(() -> RecordingService.current.discard());
         }

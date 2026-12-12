@@ -167,9 +167,11 @@ public final class MainActivity extends Activity {
     Ui.pad(header, Ui.SCREEN_PADDING, Ui.SECTION_GAP, Ui.GAP);
     Ui.Icon logo = new Ui.Icon(this, "logo", Ui.primary(this));
     header.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30)));
-    TextView brand = Ui.bold(this, " Relay", 25, Ui.onSurface(this));
+    TextView brand = Ui.bold(this, "Relay", 25, Ui.onSurface(this));
     brand.setLetterSpacing(-.03f);
-    Ui.weighted(header, brand);
+    LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1);
+    brandParams.setMarginStart(Ui.dp(this, Ui.GAP));
+    header.addView(brand, brandParams);
     TextView local = Ui.text(this, Prefs.providerName(this), 10, Ui.primary(this));
     local.setLetterSpacing(.08f);
     Ui.pad(local, 10, 8, 8);

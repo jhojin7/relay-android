@@ -134,6 +134,41 @@ public final class HushTests {
     getInstrumentation().getUiAutomation().dropShellPermissionIdentity();
   }
 
+  public void testIconsScaleToTheirViewBounds() {
+    main(
+        () -> {
+          // Compare the painted search bounds, not just the view's requested dimensions.
+          for (int size : new int[] {22, 30, 32}) {
+            android.graphics.Rect normal = paintedIconBounds(24, 24);
+            android.graphics.Rect scaled = paintedIconBounds(size, size);
+            float expected = normal.width() * size / 24f;
+            assertTrue(Math.abs(scaled.width() - expected) <= 2);
+          }
+          android.graphics.Rect square = paintedIconBounds(24, 24);
+          android.graphics.Rect wide = paintedIconBounds(48, 24);
+          // Half-pixel translations can add one antialiased pixel to the painted bounds.
+          assertTrue(Math.abs(square.width() - wide.width()) <= 1);
+          assertTrue(Math.abs(square.height() - wide.height()) <= 1);
+          assertTrue(Math.abs(square.left + Ui.dp(context, 12) - wide.left) <= 1);
+        });
+  }
+
+  private android.graphics.Rect paintedIconBounds(int width, int height) {
+    int w = Ui.dp(context, width), h = Ui.dp(context, height);
+    Ui.Icon icon = new Ui.Icon(context, "search", android.graphics.Color.BLACK);
+    icon.layout(0, 0, w, h);
+    android.graphics.Bitmap bitmap =
+        android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+    icon.draw(new android.graphics.Canvas(bitmap));
+    android.graphics.Rect bounds = new android.graphics.Rect();
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++)
+        if (android.graphics.Color.alpha(bitmap.getPixel(x, y)) > 0)
+          bounds.union(x, y, x + 1, y + 1);
+    bitmap.recycle();
+    return bounds;
+  }
+
   public void testDynamicPaletteFollowsContextAndKeepsReadableText() {
     for (int mode :
         new int[] {

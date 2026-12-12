@@ -138,6 +138,39 @@ final class Ui {
     return t;
   }
 
+  /** A 24dp drawing centered in a 48dp accessible, circular touch target. */
+  static View iconButton(
+      Context c, String name, String description, boolean primary, Runnable action) {
+    FrameLayout button = new FrameLayout(c);
+    button.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
+    button.setContentDescription(description);
+    button.setFocusable(true);
+    button.setAccessibilityDelegate(
+        new View.AccessibilityDelegate() {
+          @Override
+          public void onInitializeAccessibilityNodeInfo(
+              View host, android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(host, info);
+            info.setClassName(Button.class.getName());
+          }
+        });
+    button.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(
+                ((primary ? onPrimary(c) : onSurface(c)) & 0x00ffffff) | 0x33000000),
+            pill(c, primary ? primary(c) : surfaceVariant(c)),
+            null));
+    button.addView(
+        new Icon(c, name, primary ? onPrimary(c) : onSurface(c)),
+        new FrameLayout.LayoutParams(dp(c, 24), dp(c, 24), Gravity.CENTER));
+    button.setOnClickListener(
+        v -> {
+          v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+          action.run();
+        });
+    return button;
+  }
+
   static void enter(View v, int delay) {
     if (!ValueAnimator.areAnimatorsEnabled()) return;
     v.setAlpha(0);
@@ -171,9 +204,9 @@ final class Ui {
     protected void onDraw(Canvas canvas) {
       super.onDraw(canvas);
       canvas.save();
-      canvas.translate(
-          (getWidth() - dp(getContext(), 24)) / 2f, (getHeight() - dp(getContext(), 24)) / 2f);
-      canvas.scale(dp(getContext(), 24) / 24f, dp(getContext(), 24) / 24f);
+      float size = Math.min(getWidth(), getHeight());
+      canvas.translate((getWidth() - size) / 2f, (getHeight() - size) / 2f);
+      canvas.scale(size / 24f, size / 24f);
       p.setColor(color);
       p.setStrokeWidth(1.8f);
       p.setStrokeCap(Paint.Cap.ROUND);
@@ -221,6 +254,17 @@ final class Ui {
           canvas.drawLine(6, 6, 18, 18, p);
           canvas.drawLine(18, 6, 6, 18, p);
         }
+        case "edit" -> {
+          Path pencil = new Path();
+          pencil.moveTo(4, 15);
+          pencil.lineTo(15, 4);
+          pencil.lineTo(20, 9);
+          pencil.lineTo(9, 20);
+          pencil.lineTo(4, 20);
+          pencil.close();
+          canvas.drawPath(pencil, p);
+          canvas.drawLine(12, 7, 17, 12, p);
+        }
         case "lock" -> {
           canvas.drawRoundRect(6, 10, 18, 21, 3, 3, p);
           canvas.drawArc(8, 3, 16, 15, 180, 180, false, p);
@@ -235,9 +279,9 @@ final class Ui {
         }
         case "logo" -> {
           p.setStrokeWidth(3.5f);
-          canvas.drawLine(5, 8, 5, 16, p);
+          canvas.drawLine(1.75f, 8, 1.75f, 16, p);
           canvas.drawLine(12, 3, 12, 21, p);
-          canvas.drawLine(19, 8, 19, 16, p);
+          canvas.drawLine(22.25f, 8, 22.25f, 16, p);
         }
       }
       canvas.restore();
