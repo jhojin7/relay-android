@@ -16,6 +16,9 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public final class MainActivity extends Activity {
+  /** Distance from the 30dp logo box edge to its outer bar edge. */
+  private static final int LOGO_INSET = 4;
+
   private LinearLayout root, body, notesContainer;
   private NoteStore store;
   private int page = 0;
@@ -166,11 +169,15 @@ public final class MainActivity extends Activity {
     LinearLayout header = Ui.row(this);
     Ui.pad(header, Ui.SCREEN_PADDING, Ui.SECTION_GAP, Ui.GAP);
     Ui.Icon logo = new Ui.Icon(this, "logo", Ui.primary(this));
-    header.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30)));
+    LinearLayout.LayoutParams logoParams =
+        new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
+    // The mark's outer bars sit inset in the icon box; pull it out to the content edge.
+    logoParams.setMarginStart(-Ui.dp(this, LOGO_INSET));
+    header.addView(logo, logoParams);
     TextView brand = Ui.bold(this, "Relay", 25, Ui.onSurface(this));
     brand.setLetterSpacing(-.03f);
     LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1);
-    brandParams.setMarginStart(Ui.dp(this, Ui.GAP));
+    brandParams.setMarginStart(Ui.dp(this, Ui.GAP - LOGO_INSET));
     header.addView(brand, brandParams);
     TextView local = Ui.text(this, Prefs.providerName(this), 10, Ui.primary(this));
     local.setLetterSpacing(.08f);

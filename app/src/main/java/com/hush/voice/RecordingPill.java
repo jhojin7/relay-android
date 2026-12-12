@@ -65,8 +65,6 @@ final class RecordingPill extends LinearLayout {
     label.setMaxWidth(Ui.dp(getContext(), 160));
     label.setOnClickListener(v -> editAction.run());
     label.setContentDescription("Edit transcript: " + text);
-    // Stop is hidden in Ready; the first visible action needs the label-to-buttons gap.
-    ((LayoutParams) cancel.getLayoutParams()).setMarginStart(Ui.dp(getContext(), Ui.SECTION_GAP));
     edit = Ui.iconButton(getContext(), "edit", "Edit transcript", false, editAction);
     confirm = Ui.iconButton(getContext(), "check", "Paste transcript", false, paste);
     addAction(edit, Ui.GAP);
@@ -127,6 +125,10 @@ final class RecordingPill extends LinearLayout {
     dot.setVisibility(active ? VISIBLE : GONE);
     meter.setVisibility(active ? VISIBLE : GONE);
     stop.setVisibility(active ? VISIBLE : GONE);
+    // Without Stop, ✕ is the first action and needs the label-to-buttons gap.
+    ((LayoutParams) cancel.getLayoutParams())
+        .setMarginStart(Ui.dp(getContext(), active ? Ui.GAP : Ui.SECTION_GAP));
+    cancel.requestLayout();
     body.setOnClickListener(active ? v -> stopRecording.run() : null);
     body.setClickable(active);
     body.setFocusable(active);

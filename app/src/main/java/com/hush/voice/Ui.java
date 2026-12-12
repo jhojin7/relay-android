@@ -279,9 +279,9 @@ final class Ui {
         }
         case "logo" -> {
           p.setStrokeWidth(3.5f);
-          canvas.drawLine(1.75f, 8, 1.75f, 16, p);
+          canvas.drawLine(5, 8, 5, 16, p);
           canvas.drawLine(12, 3, 12, 21, p);
-          canvas.drawLine(22.25f, 8, 22.25f, 16, p);
+          canvas.drawLine(19, 8, 19, 16, p);
         }
       }
       canvas.restore();
