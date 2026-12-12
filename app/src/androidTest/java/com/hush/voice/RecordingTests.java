@@ -199,13 +199,18 @@ public final class RecordingTests {
   }
 
   private android.graphics.Rect stableButtonBounds() throws Exception {
+    return stableBounds("Start dictation");
+  }
+
+  private android.graphics.Rect stableBounds(String label) throws Exception {
     android.graphics.Rect before = new android.graphics.Rect();
-    // Wait for IME animation/layout to settle before measuring a physical drag distance.
+    // Wait for IME animation and overlay layout to settle before measuring or tapping.
     long stableSince = SystemClock.uptimeMillis();
     long deadline = stableSince + 15000;
     while (SystemClock.uptimeMillis() - stableSince < 400) {
       android.graphics.Rect current = new android.graphics.Rect();
-      node("Start dictation").getBoundsInScreen(current);
+      android.view.accessibility.AccessibilityNodeInfo found = node(label);
+      if (found != null) found.getBoundsInScreen(current);
       if (!current.equals(before)) {
         before.set(current);
         stableSince = SystemClock.uptimeMillis();
@@ -218,9 +223,8 @@ public final class RecordingTests {
 
   private void tapNode(String label) throws Exception {
     await(() -> node(label) != null);
-    android.graphics.Rect bounds = new android.graphics.Rect();
-    if ("Start dictation".equals(label)) bounds.set(stableButtonBounds());
-    else node(label).getBoundsInScreen(bounds);
+    // Overlays reposition after insets settle; tap only once the target stops moving.
+    android.graphics.Rect bounds = stableBounds(label);
     shell("input tap " + bounds.centerX() + " " + bounds.centerY());
   }
 
