@@ -39,12 +39,12 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
     dismiss = close;
     setOrientation(VERTICAL);
     setBackground(Ui.shape(c, Ui.surface(getContext()), 32));
-    Ui.pad(this, 24, 12, 24);
+    Ui.pad(this, Ui.SCREEN_PADDING, Ui.GAP, Ui.SCREEN_PADDING);
     View handle = new View(c);
     handle.setBackground(Ui.shape(c, Ui.outline(getContext()), 4));
     LayoutParams hp = new LayoutParams(Ui.dp(c, 36), Ui.dp(c, 4));
     hp.gravity = Gravity.CENTER_HORIZONTAL;
-    hp.bottomMargin = Ui.dp(c, 20);
+    hp.bottomMargin = Ui.dp(c, Ui.SECTION_GAP);
     addView(handle, hp);
     LinearLayout top = Ui.row(c);
     Ui.Icon mark = new Ui.Icon(c, "logo", Ui.primary(getContext()));
@@ -62,13 +62,14 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
             });
     top.addView(x);
     addView(top);
-    Ui.gap(this, 24);
+    Ui.gap(this, Ui.SECTION_GAP);
     status = Ui.bold(c, "Ready", 28, Ui.onSurface(getContext()));
     status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     addView(status);
     hint = Ui.text(c, "Tap to start, or hold the mic to talk.", 14, Ui.muted(getContext()));
+    Ui.gap(this, Ui.GAP);
     addView(hint);
-    Ui.gap(this, 12);
+    Ui.gap(this, Ui.GAP);
     wave = new Ui.Wave(c);
     wave.setVisibility(GONE);
     addView(wave, new LayoutParams(-1, Ui.dp(c, 64)));
@@ -88,7 +89,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
     time = Ui.text(c, "00:00", 12, Ui.muted(getContext()));
     metadata.addView(time);
     addView(metadata);
-    Ui.gap(this, 16);
+    Ui.gap(this, Ui.SECTION_GAP);
     ScrollView scroll = new ScrollView(c);
     scroll.setFillViewport(true);
     transcript =
@@ -98,10 +99,10 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
             22,
             Ui.muted(getContext()));
     transcript.setTextIsSelectable(true);
-    Ui.pad(transcript, 0, 6, 12);
+    Ui.pad(transcript, 0, Ui.GAP, Ui.GAP);
     scroll.addView(transcript);
     addView(scroll, new LayoutParams(-1, Ui.dp(c, 145)));
-    Ui.gap(this, 20);
+    Ui.gap(this, Ui.SECTION_GAP);
     actions = Ui.row(c);
     discard =
         Ui.button(
@@ -114,7 +115,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
             });
     actions.addView(discard, new LayoutParams(0, -2, 1));
     View spacer = new View(c);
-    actions.addView(spacer, new LayoutParams(Ui.dp(c, 12), 1));
+    actions.addView(spacer, new LayoutParams(Ui.dp(c, Ui.GAP), 1));
     done =
         Ui.button(
             c,
@@ -127,7 +128,7 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
     actions.addView(done, new LayoutParams(0, -2, 1));
     addView(actions);
     LinearLayout tools = Ui.row(c);
-    Ui.gap(this, 10);
+    Ui.pad(tools, 0, Ui.GAP, 0);
     again = Ui.button(c, "Close recorder", false, dismiss);
     tools.addView(again, new LayoutParams(0, -2, 1));
     TextView copy =
@@ -143,7 +144,9 @@ final class RecordingPanel extends LinearLayout implements DictationEngine.Liste
                   Toast.makeText(c, "Copied", Toast.LENGTH_SHORT).show();
               }
             });
-    tools.addView(copy, new LayoutParams(0, -2, 1));
+    LayoutParams copyParams = new LayoutParams(0, -2, 1);
+    copyParams.setMarginStart(Ui.dp(c, Ui.GAP));
+    tools.addView(copy, copyParams);
     tools.setVisibility(GONE);
     addView(tools);
     done.setOnTouchListener(

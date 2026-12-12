@@ -35,6 +35,8 @@ public final class EvaluationUiTests {
     instrumentation.getUiAutomation().waitForIdle(200, 5000);
     File dir = new File(context.getFilesDir(), "verification");
     assertTrue(dir.isDirectory() || dir.mkdirs());
+    // Accessibility idle can precede the compositor presenting a new dialog or scroll frame.
+    SystemClock.sleep(350);
     android.graphics.Bitmap bitmap = instrumentation.getUiAutomation().takeScreenshot();
     assertNotNull(bitmap);
     try (OutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
@@ -218,6 +220,151 @@ public final class EvaluationUiTests {
     } finally {
       cloud.main(activity::finish);
     }
+  }
+
+  /** Synthetic fixtures for the spacing audit; run once in each system theme. */
+  public void testSpacingScreenshots() throws Exception {
+    String mode = Ui.isDark(context) ? "dark" : "light";
+    Prefs.get(context).edit().putString("language", "en-US").commit();
+    MainActivity activity = spacingActivity(false);
+    try {
+      screenshot("spacing-" + mode + "-notes-empty");
+    } finally {
+      cloud.main(activity::finish);
+    }
+    try (NoteStore store = new NoteStore(context)) {
+      store.save("Confirm the meeting time.", "en-US", 3);
+      store.save("Send the revised schedule tomorrow morning.", "en-US", 5);
+      long old = store.save("Review the release checklist.", "en-US", 4);
+      java.util.Calendar yesterday = java.util.Calendar.getInstance();
+      yesterday.add(java.util.Calendar.DAY_OF_YEAR, -1);
+      store
+          .getWritableDatabase()
+          .execSQL(
+              "UPDATE notes SET created=? WHERE id=?",
+              new Object[] {yesterday.getTimeInMillis(), old});
+    }
+    activity = spacingActivity(false);
+    MainActivity notesActivity = activity;
+    try {
+      screenshot("spacing-" + mode + "-notes");
+      cloud.main(
+          () ->
+              ((View)
+                      find(
+                              notesActivity.getWindow().getDecorView(),
+                              "Send the revised schedule tomorrow morning.")
+                          .getParent())
+                  .performLongClick());
+      cloud.await(() -> node("Edit note") != null);
+      screenshot("spacing-" + mode + "-note-sheet");
+      instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    } finally {
+      cloud.main(activity::finish);
+    }
+    try (NoteStore store = new NoteStore(context)) {
+      File audio = cloud.wave("spacing-pending.wav");
+      store.addPending(
+          new NoteStore.Pending(
+              "spacing-pending",
+              1L,
+              audio.getName(),
+              Prefs.GROQ_URL,
+              "whisper-large-v3-turbo",
+              "en-US",
+              3,
+              "failed"));
+    }
+    activity = spacingActivity(false);
+    MainActivity pendingActivity = activity;
+    try {
+      cloud.main(
+          () ->
+              find(pendingActivity.getWindow().getDecorView(), "1 recording didn't upload · Show")
+                  .performClick());
+      screenshot("spacing-" + mode + "-pending");
+    } finally {
+      cloud.main(activity::finish);
+    }
+    for (String provider : new String[] {"groq", "device"}) {
+      Prefs.get(context).edit().putString("provider", provider).commit();
+      activity = spacingActivity(true);
+      MainActivity settingsActivity = activity;
+      try {
+        String[] labels = {
+          "Settings",
+          "Setup",
+          "Floating dictation button",
+          "Accessibility",
+          "Evaluation data",
+          "Storage"
+        };
+        String[] names = {"top", "setup", "floating", "accessibility", "evaluation", "storage"};
+        for (int n = 0; n < labels.length; n++) {
+          String label = labels[n];
+          cloud.main(
+              () -> {
+                View target = find(settingsActivity.getWindow().getDecorView(), label);
+                assertNotNull(target);
+                View current = target;
+                while (!(current.getParent() instanceof ScrollView)) {
+                  current = (View) current.getParent();
+                }
+                ScrollView scroll = (ScrollView) current.getParent();
+                int[] location = new int[2], viewport = new int[2];
+                target.getLocationInWindow(location);
+                scroll.getLocationInWindow(viewport);
+                scroll.scrollBy(0, location[1] - viewport[1] - Ui.dp(context, 20));
+              });
+          screenshot("spacing-" + mode + "-settings-" + provider + "-" + names[n]);
+        }
+      } finally {
+        cloud.main(activity::finish);
+      }
+    }
+    activity = spacingActivity(false);
+    MainActivity recorderActivity = activity;
+    Dialog[] recorder = new Dialog[1];
+    RecordingPanel[] panel = new RecordingPanel[1];
+    try {
+      cloud.main(
+          () -> {
+            recorder[0] = new Dialog(recorderActivity);
+            recorder[0].requestWindowFeature(Window.FEATURE_NO_TITLE);
+            panel[0] = new RecordingPanel(recorderActivity, recorder[0]::dismiss);
+            recorder[0].setContentView(panel[0]);
+            recorder[0]
+                .getWindow()
+                .setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(
+                        android.graphics.Color.TRANSPARENT));
+            recorder[0].getWindow().setGravity(Gravity.BOTTOM);
+            recorder[0].show();
+            recorder[0].getWindow().setLayout(-1, -2);
+          });
+      SystemClock.sleep(450);
+      screenshot("spacing-" + mode + "-recording-panel");
+    } finally {
+      cloud.main(
+          () -> {
+            if (panel[0] != null) panel[0].close();
+            if (recorder[0] != null) recorder[0].dismiss();
+            recorderActivity.finish();
+          });
+    }
+  }
+
+  private MainActivity spacingActivity(boolean settings) {
+    // Earlier keyboard-driven tests can leave a default focus highlight on the scroller.
+    instrumentation.setInTouchMode(true);
+    MainActivity activity =
+        (MainActivity)
+            instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class)
+                    .putExtra("setup", settings)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    instrumentation.waitForIdleSync();
+    return activity;
   }
 
   public void testNotesCopySearchAndPreserveOriginal() throws Exception {
