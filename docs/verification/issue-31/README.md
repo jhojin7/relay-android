@@ -53,10 +53,9 @@ The recorder capture shows the idle shared panel without starting microphone inp
 
 ## Reproduce
 
-Use only the dedicated `relay-issue-31` disposable AVD (API 35 Google APIs ARM64,
-Pixel 7), started headless on port 5602 with `-no-window -no-snapshot`. Install the
-debug app and instrumentation APK, then target every command with
-`ANDROID_SERIAL=emulator-5602`.
+Use only a disposable AVD (API 35 Google APIs ARM64, Pixel 7), started headless with
+`-no-window -no-snapshot`. Install the debug app and instrumentation APK, then target
+every command with `ANDROID_SERIAL=<emulator-serial>`.
 
 Grant `android.permission.RECORD_AUDIO` to `com.hush.voice` before running the full
 `com.hush.voice.test/com.hush.voice.HushTestRunner` instrumentation suite. For matching
