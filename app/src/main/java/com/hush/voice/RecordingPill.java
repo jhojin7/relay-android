@@ -126,9 +126,12 @@ final class RecordingPill extends LinearLayout {
     meter.setVisibility(active ? VISIBLE : GONE);
     stop.setVisibility(active ? VISIBLE : GONE);
     // Without Stop, ✕ is the first action and needs the label-to-buttons gap.
-    ((LayoutParams) cancel.getLayoutParams())
-        .setMarginStart(Ui.dp(getContext(), active ? Ui.GAP : Ui.SECTION_GAP));
-    cancel.requestLayout();
+    LayoutParams cancelParams = (LayoutParams) cancel.getLayoutParams();
+    int gap = Ui.dp(getContext(), active ? Ui.GAP : Ui.SECTION_GAP);
+    if (cancelParams.getMarginStart() != gap) {
+      cancelParams.setMarginStart(gap);
+      cancel.requestLayout();
+    }
     body.setOnClickListener(active ? v -> stopRecording.run() : null);
     body.setClickable(active);
     body.setFocusable(active);
